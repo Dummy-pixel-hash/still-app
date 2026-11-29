@@ -272,6 +272,36 @@ async fn remove_handle(session_id: &str) {
     session_handles().lock().await.remove(session_id);
 }
 
+/// Open an SFTP subsystem on the live, already verified SSH connection.
+/// No new SSH handshake, forwarded port, shell, or credentials for the mount helper.
+#[cfg(windows)]
+pub(crate) async fn open_explorer_sftp(session_id: &str) -> anyhow::Result<russh::Channel<client::Msg>> {
+    let handle = session_handles()
+        .lock()
+        .await
+        .get(session_id)
+        .cloned()
+        .ok_or_else(|| anyhow!("no authenticated SSH session for the selected server"))?;
+    let mut channel = handle.lock().await.channel_open_session().await?;
+    let subsystem = async {
+        channel.request_subsystem(true, "sftp").await?;
+        loop {
+            match channel.wait().await {
+                Some(ChannelMsg::Success) => return Ok(()),
+                Some(ChannelMsg::WindowAdjusted { .. }) => continue,
+                _ => return Err(anyhow!("the server refused the SFTP subsystem")),
+            }
+        }
+    };
+    if let Err(error) = bounded(4, "SFTP subsystem request", subsystem).await {
+        // ChannelStream closes its SSH channel on drop; don't leave an idle
+        // session on a server that refused (or did not answer) the request.
+        drop(channel.into_stream());
+        return Err(error);
+    }
+    Ok(channel)
+}
+
 /// Max image bytes accepted for SFTP upload (5 MiB, mirrors frontend).
 const MAX_UPLOAD_BYTES: usize = 5 * 1024 * 1024;
 

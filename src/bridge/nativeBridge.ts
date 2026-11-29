@@ -2,6 +2,7 @@ import type { ConnectionStatus } from "../types"
 import type { OrbBridge } from "../orb/types"
 import type { AgentAvailability, AgentCatalog, CustomAgent, AgentLaunchOptions, AgentLibrary, AgentThreadEvent, AgentThreadSnapshot, SharedLibraryPage, SharedOperation, SharedOperationResult } from "../agents/types"
 import type { AgentGitDiff, AgentGitSnapshot, AgentGitView } from "../agents/git"
+import type { AgentExplorerArgs } from "../agents/explorer"
 import type { ConversationMeta } from "../agents/workspace"
 
 import { unavailableAgentBridge } from "./agentMocks"
@@ -171,6 +172,7 @@ export interface NativeBridge extends OrbBridge {
   subscribeAgentStorage(callback: (event: { conversationId: string; sequence: number; error?: string }) => void): Promise<Unsubscribe>
   agentCatalog(nativeSessionId: string, agentId: string, cwd: string, executable?: string): Promise<AgentCatalog>
   agentResolveFolder(nativeSessionId: string, cwd: string): Promise<string>
+  agentExplorer?(args: AgentExplorerArgs): Promise<{ drive: string | null }>
   agentGitStatus(nativeSessionId: string, cwd: string): Promise<AgentGitSnapshot>
   agentGitDiff(nativeSessionId: string, cwd: string, request: { snapshotId: string; entryId: string; view: AgentGitView }): Promise<AgentGitDiff>
 

@@ -1354,6 +1354,14 @@ textarea.agent-question-input { min-height: 84px; resize: vertical; }
 .agent-link-feedback { display: inline; margin-inline-start: 6px; color: var(--ag-dim); font: 12px/1.5 var(--font-sans); }
 .agent-link-feedback button { padding: 2px 5px; border-radius: 4px; background: var(--ag-control-fill); color: var(--ag-text); text-decoration: underline; text-underline-offset: 3px; }
 .agent-link-feedback button:hover { background: var(--ag-control-hover); }
+.agent-workspace .agent-prose .agent-file-link { padding: 0; background: none; color: #e3b5c4; font: inherit; text-decoration: underline; text-underline-offset: 4px; overflow-wrap: anywhere; text-align: start; }
+.agent-file-link code { color: inherit; }
+.agent-file-link:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+.agent-explorer-scope { display: grid; gap: 4px; font-size: 13px; overflow-wrap: anywhere; }
+.agent-explorer-dialog p { overflow-wrap: anywhere; }
+.agent-explorer-installers { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; color: var(--ag-dim); font-size: 12px; }
+.agent-workspace .agent-explorer-installers .agent-link-button { color: #e3b5c4; text-decoration: underline; text-underline-offset: 3px; }
+.agent-explorer-dialog button[aria-disabled="true"] { opacity: .6; cursor: wait; }
 
 /* Project folders lead; conversation rows sit on a quieter nested track. */
 .agent-thread-list.ag-list-guide {

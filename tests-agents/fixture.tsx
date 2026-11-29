@@ -4,6 +4,7 @@ import "../src/styles/theme.css"
 import AgentWorkspace from "../src/components/AgentWorkspace"
 import { AGENTS, type AgentConfigOption, type AgentThreadEvent, type AgentThreadSnapshot, type SharedConversation, type SharedOperation } from "../src/agents/types"
 import type { AgentGitDiff, AgentGitSnapshot, AgentGitView } from "../src/agents/git"
+import type { AgentExplorerArgs } from "../src/agents/explorer"
 import { nativeBridge, registerNativeBridge } from "../src/bridge/nativeBridge"
 import { mockBridge } from "../src/bridge/mockBridge"
 import { reattachAgentThread, refreshAgentThread, startRemoteAgent, syncRemoteAgentLibrary, useAgentThreads } from "../src/session/agentThreads"
@@ -21,7 +22,9 @@ const sinks = new Map<string, (event: AgentThreadEvent) => void>()
 const preview = new URLSearchParams(location.search).has("demo") && !new URLSearchParams(location.search).has("workspace")
 const mobilePreview = preview && new URLSearchParams(location.search).has("mobile")
 const scenario = preview ? new URLSearchParams(location.search).get("scenario") : null
+const explorerPreview = new URLSearchParams(location.search).has("explorer")
 const libraryKey = preview ? `still.test.agent-demo-library.v2${scenario ? `.${scenario}` : ""}` : "still.test.agent-library"
+const explorerDrives = new Map<string, string>()
 const library = () => JSON.parse(localStorage.getItem(libraryKey) || '{"rows":[],"workspaces":{},"deleted":[]}')
 const saveLibrary = (value: unknown) => { if (h.failSave) throw new Error("Local disk is unavailable"); localStorage.setItem(libraryKey, JSON.stringify(value)) }
 const modelOptions = [
@@ -38,6 +41,8 @@ const h = {
   releaseRevert: () => {}, releaseStartups: new Map<string, () => void>(),
   external: [] as string[],
   rejectExternal: false,
+  explorerCalls: [] as AgentExplorerArgs[],
+  explorerInstallMissing: false,
   attaches: [] as string[],
   catalogs: [] as unknown[], resolutions: [] as string[], copied: "", failSave: false,
   snapshotReads: [] as string[],
@@ -182,6 +187,19 @@ function applyFixtureConfig(id: string, configId: string, value: string | boolea
 Object.assign(window, { agentFixture: h })
 registerNativeBridge({
   ...mockBridge,
+  agentExplorer: explorerPreview ? async args => {
+    h.explorerCalls.push(args)
+    const key = JSON.stringify([args.nativeSessionId, args.hostKey, args.cwd])
+    if (args.action === "mount") {
+      if (h.explorerInstallMissing) throw { code: "explorer_install", message: "Install WinFsp and SSHFS-Win, then try again." }
+      explorerDrives.set(key, `${String.fromCharCode(90 - explorerDrives.size)}:`)
+    }
+    if (args.action === "disconnect") explorerDrives.delete(key)
+    const drive = explorerDrives.get(key) || null
+    if (args.action === "open" && !drive) throw { code: "explorer_needs_mount" }
+    if (args.path === "src/gone.ts") throw { code: "explorer_missing", message: "This path no longer exists on the server." }
+    return { drive }
+  } : undefined,
   agentLibrary: async () => ({ ...library(), storagePath: "Fixture native-store boundary", warnings: [], liveExecutions: preview && scenario ? [...snapshots.keys()] : [] }),
   agentHistory: async (id, before) => {
     h.historyReads.push({ id, before })
@@ -413,6 +431,15 @@ if (preview && scenario) {
     { id:"effort",name:"Reasoning",type:"select",category:"thought_level",currentValue:"medium",options:[{value:"low",name:"Low"},{value:"medium",name:"Medium"},{value:"high",name:"High"}] },
   ]
   row.state = "working"; row.turnActive = false
+  if (explorerPreview) {
+    const saved = demo.rows[4]
+    saved.transcript.push({ type: "assistantChunk", sequence: ++saved.lastSequence, attemptId: saved.executionId, text: [
+      "See [the guide](file:///srv/documentation/docs/New%20note.md#L12), `src/gone.ts:5`, and [the website](https://example.com/docs).",
+      "Also see [`docs/label.md`](docs/actual.md) and [`src/web.ts`](https://example.com/source).",
+      "Not a path: [network share](//somewhere/share), [other host](file://somewhere/share), [traversal](src/%2e%2e/%2e%2e/nope), or `cat src/file.ts`.",
+      "```\nsrc/not-a-link.ts\n```",
+    ].join("\n\n") })
+  }
   if (scenario === "question") {
     row.meta.title = "Choose the implementation approach"
     const input = { requestId:"demo-question",title:"A couple of choices before I start",schema:{ properties:{ approach:{type:"string",title:"How should authentication work?",description:"I found an existing session layer. Which direction should I take?",oneOf:[{const:"existing",title:"Extend the existing session",description:"Keep the current sign-in flow and add token refresh."},{const:"oauth",title:"Add an OAuth provider",description:"Use a hosted identity provider instead."}]},checks:{type:"array",title:"What should I include?",items:{enum:["Unit tests","Integration tests","Setup documentation"]}},note:{type:"string",title:"Anything else I should know?"}},required:["approach"]} }

@@ -4,6 +4,8 @@
 //! one worker task per session id, Tauri events back to the renderer.
 
 mod agent;
+#[cfg(any(windows, test))]
+mod agent_explorer;
 mod agent_history;
 mod agent_git;
 mod agent_store;
@@ -133,6 +135,8 @@ pub fn run() {
             agent::still_agent_adopt_remote_execution,
             agent::still_agent_shared_operation,
             agent::still_agent_resolve_folder,
+            #[cfg(windows)]
+            agent_explorer::windows::still_agent_explorer,
             agent::still_agent_send,
             agent::still_agent_revert,
             agent::still_agent_set_config,

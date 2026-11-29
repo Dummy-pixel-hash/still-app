@@ -52,6 +52,7 @@ import "../styles/agent-materials.css"
 import "../styles/agent-changes.css"
 import "../styles/agent-polish.css"
 import AgentNotice, { AgentNoticeBar, type TopNotice } from "./AgentNotice"
+import { AgentExplorerDialog, useAgentExplorer } from "./AgentExplorer"
 import "../styles/agent-notices.css"
 
 type Props = {
@@ -203,6 +204,7 @@ export default function AgentWorkspace({ presentation = "desktop", initialConver
   const context = current ? { host: current.meta.hostKey, folder: current.meta.folder } : project
   const contextKey = context ? projectKey(context) : "unassigned"
   const connectedHere = !!context && context.host === host && connected
+  const explorer = useAgentExplorer(!mobile && !closing && view !== "settings" ? context : null, connectedHere ? transportId : undefined)
   useEffect(() => {
     const completed = new Set(allThreads.flatMap(row => row.transcript.filter(event => event.type === "subagentReply" && event.subagentRequest?.requestId).map(event => `${row.executionId}:${event.subagentRequest!.requestId}`)))
     for (const parent of allThreads) for (const event of parent.transcript) {
@@ -495,7 +497,7 @@ export default function AgentWorkspace({ presentation = "desktop", initialConver
   const sidebarExpanded = sidebar || !prefs.sidebarCollapsed
   const sidebarOverlay = sidebar && narrowNavigation
   const todosDialog = compactChat && todosOpen && !!current?.todos?.items.length
-  const dialogOpen = !!customSetup || !!removingCustom || folderOpen || !!deleting || timelineOpen || !!historyAction || !!extraControl || !!expandedRequest || todosDialog
+  const dialogOpen = !!customSetup || !!removingCustom || folderOpen || !!deleting || timelineOpen || !!historyAction || !!extraControl || !!expandedRequest || todosDialog || !!explorer.dialog
   const attentionCount = allThreads.filter(row => row.pendingPermission || row.pendingInput).length
   const activeRequestKind = current?.pendingPermission ? "permission" : current?.pendingInput ? "question" : undefined
   const activeRequestId = current?.pendingPermission?.requestId ?? current?.pendingInput?.requestId
@@ -655,7 +657,7 @@ export default function AgentWorkspace({ presentation = "desktop", initialConver
     const previous = returnFocus.current
     const modal = surface.current?.querySelector<HTMLElement>(".agent-modal")
     const controls = [...(modal?.querySelectorAll<HTMLElement>('input:not(:disabled),select:not(:disabled),button:not(:disabled)') || [])].filter(node => node.getClientRects().length && !node.closest("[inert]"))
-    const target = expandedRequest ? modal?.querySelector<HTMLElement>('[aria-label="Close expanded request"]') : controls.find(node => node.matches("input:not([readonly]),select")) || controls[0]
+    const target = expandedRequest ? modal?.querySelector<HTMLElement>('[aria-label="Close expanded request"]') : controls.find(node => node.matches("input:not([readonly]),select,[data-explorer-cancel]")) || controls[0]
     target?.focus({ preventScroll: true })
     return () => { requestAnimationFrame(() => {
       if (surface.current?.querySelector(".agent-modal")) return
@@ -664,7 +666,7 @@ export default function AgentWorkspace({ presentation = "desktop", initialConver
       else if (removingCustom) surface.current?.querySelector<HTMLButtonElement>(".agent-custom-section > button")?.focus({ preventScroll: true })
       else textarea.current?.focus({ preventScroll: true })
     }) }
-  }, [!!customSetup, !!removingCustom, folderOpen, !!deleting, timelineOpen, !!historyAction, extraControl, expandedRequest, todosDialog])
+  }, [!!customSetup, !!removingCustom, folderOpen, !!deleting, timelineOpen, !!historyAction, extraControl, expandedRequest, todosDialog, !!explorer.dialog])
   useEffect(() => {
     if (!projectChoices) return
     const outside = (event: PointerEvent) => {
@@ -1074,6 +1076,8 @@ export default function AgentWorkspace({ presentation = "desktop", initialConver
 
   const topbarIdle = !!current && !current.turnActive && !current.pendingPermission && !current.pendingInput && ["saved", "complete", "working"].includes(current.state)
   const topNotices: TopNotice[] = []
+  if (!explorer.dialog && explorer.failure) topNotices.push({ id: "explorer", tone: "attention", role: "status", text: explorer.failure,
+    actions: <button type="button" className="agent-button" onClick={explorer.closeDialog}>Dismiss</button> })
   if (storage.error) topNotices.push({ id: "storage", tone: "error", role: "alert", text: storage.error, actions: <button className="agent-button" onClick={() => { if (!hydrated) void hydrate(); else void flushAgentSaves() }}>{hydrated ? "Retry saving" : "Retry opening history"}</button> })
   else if (storage.warnings.length > 0) topNotices.push({ id: "storage-warning", tone: "attention", role: "alert", text: storage.warnings[0] })
   if (current?.meta.shared && (current.meta.sharedPending?.length || current.meta.sharedSyncError)) {
@@ -1113,13 +1117,13 @@ export default function AgentWorkspace({ presentation = "desktop", initialConver
     onKeyDown={e => {
       e.stopPropagation()
       if (!dialogOpen && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "p") { e.preventDefault(); setSidebar(false); setProjectChoices(false); setModelMenu(null); setAgentDetailsOpen(false); if (!showComposer) newThread(); setCommandQuery(""); setCommandOpen(true) }
-      if (!folderOpen && !timelineOpen && !deleting && !historyAction && (e.ctrlKey || e.metaKey) && e.key === "\\") {
+      if (!folderOpen && !timelineOpen && !deleting && !historyAction && !explorer.dialog && (e.ctrlKey || e.metaKey) && e.key === "\\") {
         e.preventDefault()
         if (review) closeReview()
         if (matchMedia("(max-width: 800px)").matches && !sidebar) revealProjects()
         else toggleProjects()
       }
-      if (e.key === "Escape") { if (e.nativeEvent.isComposing) return; e.preventDefault(); if (expandedRequest) setExpandedRequest(null); else if (todosDialog) setTodosOpen(false); else if (agentDetailsOpen) setAgentDetailsOpen(false); else if (extraControl) setExtraControl(null); else if (modelMenu) setModelMenu(null); else if (historyAction) { if (!busy) setHistoryAction(null) } else if (deleting) setDeleting(null); else if (timelineOpen) setTimelineOpen(false); else if (customSetup) setCustomSetup(null); else if (removingCustom) setRemovingCustom(null); else if (folderOpen) closeFolder(); else if (rename) setRename(null); else if (projectChoices) setProjectChoices(false); else if (commandOpen) setCommandOpen(false); else if (menu) setMenu(null); else if (review) closeReview(); else if (sidebar) setSidebar(false); else if (view === "settings") home(); else if ((e.target as HTMLElement).matches?.("textarea,input,select")) (e.target as HTMLElement).blur(); else onClose() }
+      if (e.key === "Escape") { if (e.nativeEvent.isComposing) return; e.preventDefault(); if (explorer.dialog) explorer.closeDialog(); else if (expandedRequest) setExpandedRequest(null); else if (todosDialog) setTodosOpen(false); else if (agentDetailsOpen) setAgentDetailsOpen(false); else if (extraControl) setExtraControl(null); else if (modelMenu) setModelMenu(null); else if (historyAction) { if (!busy) setHistoryAction(null) } else if (deleting) setDeleting(null); else if (timelineOpen) setTimelineOpen(false); else if (customSetup) setCustomSetup(null); else if (removingCustom) setRemovingCustom(null); else if (folderOpen) closeFolder(); else if (rename) setRename(null); else if (projectChoices) setProjectChoices(false); else if (commandOpen) setCommandOpen(false); else if (menu) setMenu(null); else if (review) closeReview(); else if (sidebar) setSidebar(false); else if (view === "settings") home(); else if ((e.target as HTMLElement).matches?.("textarea,input,select")) (e.target as HTMLElement).blur(); else onClose() }
       if (e.key === "Tab") {
         const root = surface.current?.querySelector(".agent-modal") || (sidebarOverlay ? surface.current?.querySelector(".agent-thread-menu") || navigationPanel.current : null) || surface.current?.querySelector('.agent-review[aria-modal="true"]') || (projectChoices ? projectPopover.current : null) || surface.current
         const elements = [...(root?.querySelectorAll<HTMLElement>('button:not(:disabled),input:not(:disabled),textarea:not(:disabled),select:not(:disabled),summary,a[href],[tabindex="0"]') || [])].filter(el => el.getClientRects().length && !el.closest("[inert]"))
@@ -1186,6 +1190,10 @@ export default function AgentWorkspace({ presentation = "desktop", initialConver
               <button className="agent-icon-button agent-topbar-changes-icon" aria-label="Review changes" title="Review changes" aria-expanded={false} onClick={event => openReview("repository", event.currentTarget)}><AgentIcon name="changes" size={16} /></button>
             </>}
           </>}
+          {!review && context && explorer.available && <>
+            <button type="button" className="agent-icon-button" aria-label="Open in Explorer" title={`Open in Explorer · ${hostLabel(context.host)} · ${context.folder}`} aria-disabled={explorer.busy} onClick={explorer.openProject}><AgentIcon name="folder" /></button>
+            {explorer.drive && <button type="button" className="agent-icon-button" aria-label={`Disconnect remote drive ${explorer.drive}`} title={`Disconnect remote drive ${explorer.drive}`} aria-disabled={explorer.busy} onClick={explorer.askDisconnect}><AgentIcon name="eject" /></button>}
+          </>}
           {!review && onOpenTerminal && (!context || context.host === host) && <button className="agent-icon-button" aria-label="Open terminal" title="Open terminal" onClick={onOpenTerminal}><AgentIcon name="terminal" /></button>}
           <button className="agent-icon-button" aria-label="Close agent workspace" title="Close agent workspace" onClick={onClose}><AgentIcon name="close" /></button>
         </div>
@@ -1226,7 +1234,7 @@ export default function AgentWorkspace({ presentation = "desktop", initialConver
         {mobile && current && !current.turnActive && !current.pendingInput && !current.pendingPermission && changes.length > 0 && <AgentChangeSummary changes={changes} open={trigger => openReview("conversation", trigger)} />}
         <div ref={scroll.viewport} className={`agent-conversation${current ? " agent-conversation--hierarchy" : ""}${mobile ? " agent-conversation--mobile" : ""}`} tabIndex={0} aria-label="Conversation" onScroll={onConversationScroll} onWheel={onConversationWheel}>
           <div ref={scroll.content} className="agent-message-list">
-            {current ? <><AgentTimeline items={items} agentName={current.agentName} agentId={current.agentId} plan={plan} actions={historyActions} requests={requestActions} turnActive={turnActive} />{!items.length && <div className="agent-thread-empty"><AgentProviderMark id={current.agentId} size={34} /><h2>{current.state === "connecting" ? `Connecting ${current.agentName}…` : idle(current) ? `${current.agentName} is ready` : current.state === "saved" ? "Saved conversation" : "Agent connection unavailable"}</h2><p>{current.state === "connecting" ? "Loading the models and commands from your server." : idle(current) ? "Send a message to get started." : "Your conversation remains available on this device."}</p></div>}{turnActive && !hasActiveReasoning && <div className="agent-working" role="status"><AgentProviderMark id={current.agentId} size={16} /><span className="agent-status-dot working" />{current.lastError?.includes("Cancellation") ? "Stopping…" : "Working…"}</div>}</>
+            {current ? <><AgentTimeline items={items} agentName={current.agentName} agentId={current.agentId} plan={plan} actions={historyActions} requests={requestActions} showFile={explorer.openFile} turnActive={turnActive} />{!items.length && <div className="agent-thread-empty"><AgentProviderMark id={current.agentId} size={34} /><h2>{current.state === "connecting" ? `Connecting ${current.agentName}…` : idle(current) ? `${current.agentName} is ready` : current.state === "saved" ? "Saved conversation" : "Agent connection unavailable"}</h2><p>{current.state === "connecting" ? "Loading the models and commands from your server." : idle(current) ? "Send a message to get started." : "Your conversation remains available on this device."}</p></div>}{turnActive && !hasActiveReasoning && <div className="agent-working" role="status"><AgentProviderMark id={current.agentId} size={16} /><span className="agent-status-dot working" />{current.lastError?.includes("Cancellation") ? "Stopping…" : "Working…"}</div>}</>
                 : startScreen ? <div className="agent-welcome"><h1>{mobile ? "What’s on your mind?" : <>What will you <em>build?</em></>}</h1>{context && <button className="agent-welcome-project" data-agent-popover-trigger title={`${hostLabel(context.host)} · ${context.folder}`} onClick={() => setProjectChoices(!projectChoices)}><AgentIcon name="folder" size={16} />{projectName}<AgentIcon name="chevron" size={12} style={{ transform: "rotate(90deg)" }} /></button>}</div>
                 : <div className="agent-home"><div className="agent-home-heading"><h1>Archived conversations</h1><p>Your previous work, saved on this device.</p></div>{recent.length ? <div className="agent-recents">{recent.map(row => <button key={row.meta.id} className="agent-recent" onClick={() => selectThread(row)}><AgentProviderMark id={row.agentId} size={18} /><span><strong>{threadTitle(row)}</strong><small>{folderName(row.meta.folder)} · {row.agentName}</small></span><time>{relativeActivity(row.meta.activityAt)}</time><AgentIcon name="chevron" size={13} /></button>)}</div> : <p className="agent-muted">Nothing archived yet.</p>}</div>}
           </div>
@@ -1323,6 +1331,7 @@ export default function AgentWorkspace({ presentation = "desktop", initialConver
       </div>
       {(undo || feedback) && <div ref={toast} className="agent-toast" role="status">{undo ? `Conversation ${undo.at ? "restored" : "archived"}` : feedback}{undo && <button onClick={() => { updateThreadMeta(undo.id, { archivedAt: undo.at }); setUndo(null) }}>Undo</button>}<button className="agent-icon-button" aria-label="Dismiss notification" onClick={() => { setUndo(null); setFeedback("") }}><AgentIcon name="close" size={13} /></button></div>}
     </main>
+    {context && explorer.dialog && <AgentExplorerDialog key={`${explorer.dialog.key}:${explorer.dialog.kind}`} explorer={explorer} project={context} />}
     {todosDialog && current && <div className="agent-confirm-backdrop"><section className="agent-modal agent-todos-modal" role="dialog" aria-modal="true" aria-label="Conversation Todos"><AgentTodos id="agent-todos-dialog-full" todos={current.todos} sync={current.todoSync} expanded expand={() => setTodosOpen(true)} collapse={() => setTodosOpen(false)} /></section></div>}
     {expandedItem && <div className="agent-confirm-backdrop agent-request-backdrop"><AgentRequest key={expandedItem.id} item={expandedItem} actions={requestActions} expanded /></div>}
     {extraControl && <div className="agent-confirm-backdrop"><section className="agent-modal agent-config-dialog" role="dialog" aria-modal="true" aria-label={fields.find(option => option.id === extraControl)?.name || "Agent control"}><div className="agent-modal-heading"><h2>{fields.find(option => option.id === extraControl)?.name || "Agent control"}</h2><button className="agent-icon-button" aria-label="Close agent control" onClick={() => setExtraControl(null)}><AgentIcon name="close" /></button></div>{fields.filter(option => option.id === extraControl).map(option => <div key={option.id}>{option.description && <p>{option.description}</p>}<ConfigPicker option={option} disabled={!connectedHere || !idle(activeAgent) || configBusy} change={changeSecondaryConfig} /></div>)}{configError && <p className="agent-model-error" role="alert">{configError}</p>}</section></div>}

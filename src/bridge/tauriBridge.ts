@@ -47,6 +47,8 @@ export const tauriBridge: NativeBridge = {
   subscribeAgentStorage: callback => listen("still://agent-storage", event => callback(event.payload as { conversationId: string; sequence: number; error?: string })),
   agentCatalog: (nativeSessionId, agentId, cwd, executable) => invoke<AgentCatalog>("still_agent_catalog", { args: { nativeSessionId, agentId, cwd, executable } }),
   agentResolveFolder: (nativeSessionId, cwd) => invoke<string>("still_agent_resolve_folder", { args: { nativeSessionId, cwd } }),
+  agentExplorer: typeof navigator !== "undefined" && /Windows/i.test(navigator.userAgent)
+    ? args => invoke("still_agent_explorer", { args }) : undefined,
   agentGitStatus: (nativeSessionId, cwd) => invoke<AgentGitSnapshot>("still_agent_git_status", { args: { nativeSessionId, cwd } }),
   agentGitDiff: (nativeSessionId, cwd, request) => invoke<AgentGitDiff>("still_agent_git_diff", { args: { nativeSessionId, cwd, request } }),
   agentStart(nativeSessionId:string,localSessionId:string,agentId:string,options?:AgentLaunchOptions):Promise<AgentThreadSnapshot>{return invoke<AgentThreadSnapshot>("still_agent_start",{args:{nativeSessionId,localSessionId,agentId,...options}})},

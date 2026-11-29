@@ -1,8 +1,10 @@
-import ReactMarkdown, { type Components } from "react-markdown"
+import ReactMarkdown, { defaultUrlTransform, type Components } from "react-markdown"
 import remarkGfm from "remark-gfm"
 import type { AgentToolContent } from "../agents/types"
+import { explorerReference, type ShowAgentFile } from "../agents/explorer"
 import { openExternalUrl } from "../bridge/external"
-import { Children, isValidElement, memo, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
+import { nativeErrorMessage } from "../bridge/errors"
+import { Children, createContext, isValidElement, memo, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react"
 import { nativeBridge } from "../bridge/nativeBridge"
 import AgentIcon from "./AgentIcon"
 import { describeChanges, type ReportedChange } from "../agents/changes"
@@ -38,6 +40,18 @@ function ExternalLink({ href, children, modifier = true }: { href?: string; chil
   }}>{children}</a>{feedback && <span className="agent-link-feedback" role="status">{feedback === "blocked" ? "Only HTTP and HTTPS links can be opened." : <>{feedback === "failed" ? "Could not open your browser. " : "Opens in your browser. "}<button type="button" onClick={() => void open()}>{feedback === "failed" ? "Retry opening link" : "Open link"}</button></>}</span>}</>
 }
 
+const InsideLink = createContext(false)
+
+function RemoteFileLink({ children, path, show }: { children: ReactNode; path: string; show: ShowAgentFile }) {
+  const [feedback, setFeedback] = useState("")
+  const [busy, setBusy] = useState(false)
+  return <><button type="button" className="agent-file-link" title={`Show ${path} in Explorer`} aria-disabled={busy} onClick={() => {
+    if (busy) return
+    setFeedback(""); setBusy(true)
+    void show(path).catch(error => setFeedback(nativeErrorMessage(error, "Could not show the path in Explorer."))).finally(() => setBusy(false))
+  }}>{children}</button>{(busy || feedback) && <span className="agent-link-feedback" role="status">{busy ? "Opening Explorer…" : feedback}</span>}</>
+}
+
 /** Standard markdown/GFM, with raw HTML disabled and safe URL transformation. */
 const markdownComponents: Components = {
        a: ({ href, children }) => <ExternalLink href={href}>{children}</ExternalLink>,
@@ -45,10 +59,24 @@ const markdownComponents: Components = {
        table: ({ children }) => <div className="agent-table"><table>{children}</table></div>,
        img: ({ src, alt }) => <span className="agent-media-fallback">{alt || "Image"}{src && <ExternalLink href={src} modifier={false}>Open image in browser</ExternalLink>}</span>,
 }
-export const AgentMessage = memo(function AgentMessage({ text }: { text: string }) {
+export const AgentMessage = memo(function AgentMessage({ text, showFile }: { text: string; showFile?: ShowAgentFile }) {
+  const components = useMemo<Components>(() => !showFile ? markdownComponents : {
+    ...markdownComponents,
+    a: ({ href, children }) => {
+      const path = explorerReference(href, true)
+      const label = <InsideLink.Provider value={true}>{children}</InsideLink.Provider>
+      return path ? <RemoteFileLink path={path} show={showFile}>{label}</RemoteFileLink> : <ExternalLink href={href}>{label}</ExternalLink>
+    },
+    code: function InlineCode({ children, className }) {
+      // Markdown fenced blocks have a language class or a trailing newline.
+      const path = !useContext(InsideLink) && !className && typeof children === "string" && explorerReference(children, false)
+      return path ? <RemoteFileLink path={path} show={showFile}><code>{children}</code></RemoteFileLink> : <code className={className}>{children}</code>
+    },
+  }, [showFile])
   // Huge markdown/code fences can allocate far more than their source text.
   if (text.length > 32 * 1024) return <div className="agent-prose"><pre>{text.slice(0, 32 * 1024)}</pre><p className="agent-muted">Plain-text preview shortened. Full output remains in saved history.</p></div>
-  return <div className="agent-prose"><ReactMarkdown remarkPlugins={[remarkGfm]} skipHtml components={markdownComponents}>{text}</ReactMarkdown></div>
+  return <div className="agent-prose"><ReactMarkdown remarkPlugins={[remarkGfm]} skipHtml components={components}
+    urlTransform={showFile ? (url, key) => key === "href" && explorerReference(url, true) ? url : defaultUrlTransform(url) : undefined}>{text}</ReactMarkdown></div>
 })
 
 export function AgentToolResult({ content }: { content: AgentToolContent[] }) {

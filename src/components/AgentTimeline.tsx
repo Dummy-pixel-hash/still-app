@@ -2,6 +2,7 @@ import { memo, useEffect, useId, useRef, useState } from "react"
 import { splitErrorText } from "../bridge/errors"
 import { toolLabel, toolSummary, type TranscriptItem } from "../agents/transcript"
 import type { AgentHistoryCapabilities, AgentPlanEntry } from "../agents/types"
+import type { ShowAgentFile } from "../agents/explorer"
 import AgentIcon from "./AgentIcon"
 import { AgentMessage, AgentToolResult } from "./AgentMessage"
 import AgentDisclosure from "./AgentDisclosure"
@@ -42,7 +43,7 @@ function ErrorNotice({ item, repeat }: { item: TranscriptItem; repeat: number })
   </div>
 }
 type MessageActions = { capabilities?: AgentHistoryCapabilities; enabled: boolean; act: (message: TranscriptItem, retry: boolean) => void }
-export const AgentTimeline = memo(function AgentTimeline({ items, agentName, agentId, plan, actions, requests, turnActive = false }: { items: TranscriptItem[]; agentName: string; agentId?: string; plan?: AgentPlanEntry[]; actions?: MessageActions; requests?: AgentRequestActions; turnActive?: boolean }) {
+export const AgentTimeline = memo(function AgentTimeline({ items, agentName, agentId, plan, actions, requests, showFile, turnActive = false }: { items: TranscriptItem[]; agentName: string; agentId?: string; plan?: AgentPlanEntry[]; actions?: MessageActions; requests?: AgentRequestActions; showFile?: ShowAgentFile; turnActive?: boolean }) {
   const groups: TimelineGroup[] = []
   const repeats = new Map<string, number>()
   let activity: ActivityGroup | undefined
@@ -82,21 +83,21 @@ export const AgentTimeline = memo(function AgentTimeline({ items, agentName, age
       : <p className="agent-notice" data-timeline-id={group.id} key={group.id}>{group.title && <strong>{group.title}: </strong>}{group.text}</p>
     if (group.kind === "tool") return <ToolRow key={group.id} item={group} />
     if (group.kind === "request") return requests?.expandedId === group.id ? <div key={group.id} data-timeline-id={group.id} className="agent-request-placeholder">Request opened in expanded view</div> : <AgentRequest key={group.id} item={group} actions={requests} />
-    return <Message key={group.id} item={group} author={group.kind === "user" ? group.source === "parentAgent" ? "Parent agent" : "You" : agentName} agentId={agentId || agentName} actions={actions} />
+    return <Message key={group.id} item={group} author={group.kind === "user" ? group.source === "parentAgent" ? "Parent agent" : "You" : agentName} agentId={agentId || agentName} actions={actions} showFile={showFile} />
   })}
     {!!plan?.length && <AgentDisclosure className="agent-plan" summary={<><AgentIcon name="check" size={14} /><span>Plan</span><small>{plan.filter(entry => entry.status === "completed").length} of {plan.length} complete</small><AgentIcon name="chevron" size={12} /></>}><ol>{plan.map((entry, index) => <li key={index} className={entry.status}><span>{entry.status === "completed" ? "✓" : entry.status === "in_progress" ? "•" : "○"}</span>{entry.content}</li>)}</ol></AgentDisclosure>}
   </>
 })
-const Message = memo(function Message({ item, author, agentId, actions }: { item: TranscriptItem; author: string; agentId: string; actions?: MessageActions }) {
+const Message = memo(function Message({ item, author, agentId, actions, showFile }: { item: TranscriptItem; author: string; agentId: string; actions?: MessageActions; showFile?: ShowAgentFile }) {
   const { id, kind, text } = item
   const canAct = kind === "user" && !item.previewTruncated && item.messageId && item.checkpoint && actions
-  return <article data-timeline-id={id} className={`agent-message agent-message-${kind}`}><div className="agent-message-author">{kind !== "user" && <AgentProviderMark id={agentId} size={19} />}{author}</div>{kind === "user" ? <p className="agent-user-text">{text}</p> : <AgentMessage text={text} />}
+  return <article data-timeline-id={id} className={`agent-message agent-message-${kind}`}><div className="agent-message-author">{kind !== "user" && <AgentProviderMark id={agentId} size={19} />}{author}</div>{kind === "user" ? <p className="agent-user-text">{text}</p> : <AgentMessage text={text} showFile={showFile} />}
     {canAct && (actions.capabilities?.revert || actions.capabilities?.retry) && <div className="agent-message-actions" aria-label="Message actions">
       {actions.capabilities?.revert && <button type="button" disabled={!actions.enabled} title="Return to before this message; files stay as they are" onClick={() => actions.act(item, false)}><AgentIcon name="back" size={13} />Revert</button>}
       {actions.capabilities?.retry && <button type="button" disabled={!actions.enabled} title="Revert this message and later replies, then send it again with the selected model" onClick={() => actions.act(item, true)}><AgentIcon name="refresh" size={13} />Retry</button>}
     </div>}
   </article>
-}, (before, after) => before.item.id === after.item.id && before.item.kind === after.item.kind && before.item.text === after.item.text && before.item.messageId === after.item.messageId && before.item.checkpoint === after.item.checkpoint && before.author === after.author && before.agentId === after.agentId && before.actions === after.actions)
+}, (before, after) => before.item.id === after.item.id && before.item.kind === after.item.kind && before.item.text === after.item.text && before.item.messageId === after.item.messageId && before.item.checkpoint === after.item.checkpoint && before.author === after.author && before.agentId === after.agentId && before.actions === after.actions && before.showFile === after.showFile)
 type ActivityBatch = { items: TranscriptItem[]; groups: number }
 function Activity({ group, expanded, onToggle }: { group: ActivityGroup; expanded: boolean; onToggle: () => void }) {
   let batches: ActivityBatch[] = []

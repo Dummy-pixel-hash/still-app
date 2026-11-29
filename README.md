@@ -197,6 +197,28 @@ Open **Changes** from the conversation header or the changed-files summary.
 and show when they were last checked. Review is read-only: use your agent or terminal
 to stage, commit, or otherwise change Git state.*
 
+### Open a remote project in Windows Explorer (preview)
+
+In the Windows desktop app, install [WinFsp](https://github.com/winfsp/winfsp/releases/latest)
+and [SSHFS-Win](https://github.com/winfsp/sshfs-win/releases/latest) separately. The server
+needs SFTP enabled. In **Agents**, open a project or conversation and click the folder icon
+in the header (**Open in Explorer**). Check the server, account and folder, then choose
+**Mount and open**. Use the resulting drive like a regular Explorer folder: edits, moves
+and deletes affect the **live server files**, not copies. Try it with a scratch project first.
+
+Click a supported file reference in chat to **select** that file in Explorer, or open a linked
+folder. Still does not run the file or open it in its default app. File links stay within the
+conversation's project and do not follow symlinks. Browsing the mounted drive yourself uses
+your SSH account's permissions; the drive is not a sandbox for untrusted projects.
+
+Save and close open files before using the eject icon (**Disconnect remote drive**). The
+drive is temporary and uses Still's verified SSH connection; there is no separate credential
+prompt, driver installation by Still, or permanent drive mapping. The agent and SSH session
+can keep running after you eject. Try a mount, save-back and disconnect on your Windows
+device before using it on important files. On **Windows 11 ARM64**, use a current WinFsp
+release (native ARM64 driver) and the **x64** SSHFS-Win installer (emulated helper).
+An ARM64 app build alone does not verify that the drive mounts on your device.
+
 ### A few shortcuts worth knowing
 
 | Action | Shortcut or command |
