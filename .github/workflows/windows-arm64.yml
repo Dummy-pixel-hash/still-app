@@ -28,8 +28,43 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  agents-renderer:
+    name: Build the pinned Still Agents renderer
+    if: github.ref_name == 'preview/integrated-agents-arm64'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: pingdotgg/t3code
+          ref: c0eed7328db2609e5a535be704e90638aef1c111
+          path: t3-source
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.13.1'
+      - name: Apply Still renderer changes (aaa1af7c)
+        run: git -C t3-source apply --binary "$GITHUB_WORKSPACE/ci/still-t3-renderer.patch"
+      - name: Install renderer dependencies
+        working-directory: t3-source
+        run: |
+          npm install --global pnpm@12.14.0
+          pnpm --filter @t3tools/web... --filter @t3tools/monorepo install --frozen-lockfile
+      - name: Stage panel assets
+        env:
+          STILL_T3_SOURCE: ${{ github.workspace }}/t3-source
+        run: npm run agents:prepare
+      - uses: actions/upload-artifact@v4
+        with:
+          name: still-agents-renderer
+          path: src-tauri/.agents-ui/
+          include-hidden-files: true
+          if-no-files-found: error
+
   build-windows-arm64:
     name: build + verify (Windows ARM64)
+    needs: agents-renderer
+    if: ${{ !cancelled() && (needs.agents-renderer.result == 'skipped' || needs.agents-renderer.result == 'success') }}
     # REAL hosted Windows ARM64 runner. See header comment.
     runs-on: windows-11-arm
 
@@ -105,7 +140,20 @@ jobs:
           }
 
       - name: Build Tauri app (Windows ARM64)
+        if: github.ref_name != 'preview/integrated-agents-arm64'
         run: npx tauri build --target aarch64-pc-windows-msvc
+
+      - uses: actions/download-artifact@v4
+        if: github.ref_name == 'preview/integrated-agents-arm64'
+        with:
+          name: still-agents-renderer
+          path: src-tauri/.agents-ui
+
+      - name: Build integrated Still preview (Windows ARM64)
+        if: github.ref_name == 'preview/integrated-agents-arm64'
+        env:
+          STILL_AGENTS_USE_PREBUILT: '1'
+        run: npm run desktop:agents -- --target aarch64-pc-windows-msvc --no-bundle
 
       - name: Verify PE architecture is ARM64 + collect metadata
         run: |
@@ -132,11 +180,12 @@ jobs:
             }
           }
 
-          $exe = Get-ChildItem -Path 'src-tauri\target\aarch64-pc-windows-msvc\release\*.exe' -ErrorAction SilentlyContinue |
+          $exeName = if ($env:GITHUB_REF_NAME -eq 'preview/integrated-agents-arm64') { 'still-workspace-preview.exe' } else { 'still-app.exe' }
+          $exe = Get-ChildItem -Path "src-tauri\target\aarch64-pc-windows-msvc\release\$exeName" -ErrorAction SilentlyContinue |
                  Where-Object { $_.Name -notmatch '\.(pdb|lib)$' } |
                  Select-Object -First 1
           if (-not $exe) {
-            $exe = Get-ChildItem -Path 'src-tauri\target\release\*.exe' -ErrorAction SilentlyContinue |
+            $exe = Get-ChildItem -Path "src-tauri\target\release\$exeName" -ErrorAction SilentlyContinue |
                    Select-Object -First 1
           }
           if (-not $exe) { throw 'No release .exe found under src-tauri\target' }
@@ -180,6 +229,7 @@ jobs:
           Get-Content 'still-windows-arm64-manifest.txt'
 
       - name: Upload Windows ARM64 artifact
+        if: github.ref_name != 'preview/integrated-agents-arm64'
         uses: actions/upload-artifact@v4
         with:
           name: still-windows-arm64
@@ -191,8 +241,28 @@ jobs:
             src-tauri/target/**/bundle/**/*.exe
             still-windows-arm64-manifest.txt
 
+      - name: Collect the portable workspace
+        if: github.ref_name == 'preview/integrated-agents-arm64'
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $release = 'src-tauri/target/aarch64-pc-windows-msvc/release'
+          New-Item -ItemType Directory -Path 'still-workspace-arm64' | Out-Null
+          Copy-Item "$release/still-workspace-preview.exe", 'still-windows-arm64-manifest.txt', 'LICENSE' 'still-workspace-arm64/'
+          Copy-Item docs/todo/integrated-agents-preview.md 'still-workspace-arm64/README.md'
+          Copy-Item 'src-tauri/.agents-ui' 'still-workspace-arm64/still-agents' -Recurse
+          if (Test-Path "$release/WebView2Loader.dll") { Copy-Item "$release/WebView2Loader.dll" 'still-workspace-arm64/' }
+
+      - name: Upload integrated Windows ARM64 artifact
+        if: github.ref_name == 'preview/integrated-agents-arm64'
+        uses: actions/upload-artifact@v4
+        with:
+          name: still-workspace-preview-windows-arm64
+          if-no-files-found: error
+          path: still-workspace-arm64/
+
   verify-native-glass:
     name: Verify the packaged app's rendered glass
+    if: github.ref_name != 'preview/integrated-agents-arm64'
     needs: build-windows-arm64
     uses: ./.github/workflows/windows-glass.yml
     with:
