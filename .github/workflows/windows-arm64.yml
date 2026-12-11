@@ -34,12 +34,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/checkout@v4
-        with:
-          repository: pingdotgg/t3code
-          ref: c0eed7328db2609e5a535be704e90638aef1c111
-          path: t3-source
-          persist-credentials: false
+      - name: Fetch pinned upstream source without reference submodules
+        run: |
+          git init t3-source
+          git -C t3-source fetch --no-tags --depth=1 https://github.com/pingdotgg/t3code.git c0eed7328db2609e5a535be704e90638aef1c111
+          git -C t3-source switch --detach FETCH_HEAD
       - uses: actions/setup-node@v4
         with:
           node-version: '26.13.1'
