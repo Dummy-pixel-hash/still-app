@@ -126,7 +126,7 @@ fn pty_size(cols: u32, rows: u32) -> PtySize {
     }
 }
 
-#[derive(Clone, Copy, Default, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, Deserialize)]
 #[serde(rename_all = "lowercase")]
 enum LocalShell {
     #[default]
@@ -259,9 +259,6 @@ fn pump_local(
     let (ready_tx, mut ready_rx) = oneshot::channel();
     let (stop_tx, mut stop_rx) = oneshot::channel::<()>();
     let ready = AtomicBool::new(!cfg!(windows));
-    let _ = events.send(SessionEvent::Status {
-        status: SessionStatus::Live,
-    });
 
     thread::scope(|scope| {
         scope.spawn(move || {
@@ -303,7 +300,13 @@ fn pump_local(
                         result = &mut ready_rx => result.ok().map(|_| true),
                         // Some ConPTY versions don't ask for the cursor. Do
                         // not leave input and resize waiting on those systems.
-                        _ = tokio::time::sleep(Duration::from_secs(2)) => Some(false),
+                        _ = tokio::time::sleep(Duration::from_secs(2)) => {
+                            // If the reader already consumed the query, its
+                            // queued signal still needs a reply. Otherwise
+                            // closing first leaves any late query for xterm.
+                            ready_rx.close();
+                            Some(ready_rx.try_recv().is_ok())
+                        },
                     }
                 });
                 drop(ready_rx);
@@ -320,6 +323,11 @@ fn pump_local(
                 }
                 ready.store(true, Ordering::Release);
             }
+            // A spawned process doesn't yet mean that ConPTY accepts input.
+            // Report Live only once the writer can deliver queued keystrokes.
+            let _ = events.send(SessionEvent::Status {
+                status: SessionStatus::Live,
+            });
             while let Some(bytes) = writer_runtime.block_on(async {
                 tokio::select! {
                     biased;
@@ -426,16 +434,15 @@ mod tests {
         time::{Duration, Instant},
     };
 
-    fn cursor_requests(output: &[u8], previous_len: usize) -> usize {
-        output[previous_len.saturating_sub(3)..]
-            .windows(4)
-            .filter(|bytes| *bytes == b"\x1b[6n")
+    fn new_requests(output: &[u8], previous_len: usize, query: &[u8]) -> usize {
+        output[previous_len.saturating_sub(query.len() - 1)..]
+            .windows(query.len())
+            .filter(|bytes| *bytes == query)
             .count()
     }
 
-    fn has_cwd_marker(output: &[u8], expected: &Path) -> bool {
-        // ConPTY interleaves terminal controls with text. Ignore CSI/OSC sequences
-        // rather than comparing their raw bytes with a filesystem path.
+    fn terminal_text(output: &[u8]) -> String {
+        // ConPTY may interleave CSI/OSC sequences with prompt or command text.
         let text = String::from_utf8_lossy(output);
         let mut chars = text.chars().peekable();
         let mut plain = String::new();
@@ -462,23 +469,31 @@ mod tests {
                 _ => {}
             }
         }
-        plain.split("STILL_LOCAL_PTY_OK:").skip(1).any(|part| {
-            let Some((reported, _)) = part.split_once(":STILL_LOCAL_PTY_END") else {
-                return false;
-            };
-            // canonicalize() uses a verbatim \\?\ prefix on Windows, whereas
-            // cmd.exe's %CD% need not. Compare directory identities, not spellings.
-            Path::new(reported).is_absolute()
-                && fs::canonicalize(reported).is_ok_and(|path| path == expected)
-        })
+        plain
+    }
+
+    fn has_cwd_marker(output: &[u8], expected: &Path) -> bool {
+        terminal_text(output)
+            .split("STILL_LOCAL_PTY_OK:")
+            .skip(1)
+            .any(|part| {
+                let Some((reported, _)) = part.split_once(":STILL_LOCAL_PTY_END") else {
+                    return false;
+                };
+                // canonicalize() uses a verbatim \\?\ prefix on Windows, whereas
+                // cmd.exe's %CD% need not. Compare directory identities, not spellings.
+                Path::new(reported).is_absolute()
+                    && fs::canonicalize(reported).is_ok_and(|path| path == expected)
+            })
     }
 
     #[test]
     fn cursor_requests_handle_split_and_repeated_queries_without_replaying_old_ones() {
-        assert_eq!(cursor_requests(b"\x1b[6", 0), 0);
-        assert_eq!(cursor_requests(b"\x1b[6n", 3), 1);
-        assert_eq!(cursor_requests(b"\x1b[6ntext", 4), 0);
-        assert_eq!(cursor_requests(b"\x1b[6ntext\x1b[6n", 8), 1);
+        assert_eq!(new_requests(b"\x1b[6", 0, CURSOR_QUERY), 0);
+        assert_eq!(new_requests(b"\x1b[6n", 3, CURSOR_QUERY), 1);
+        assert_eq!(new_requests(b"\x1b[6ntext", 4, CURSOR_QUERY), 0);
+        assert_eq!(new_requests(b"\x1b[6ntext\x1b[6n", 8, CURSOR_QUERY), 1);
+        assert_eq!(new_requests(b"\x1b[c\x1b[c", 5, b"\x1b[c"), 1);
     }
 
     #[test]
@@ -524,31 +539,59 @@ mod tests {
             Err(tokio::sync::mpsc::error::TryRecvError::Empty)
         ));
         start.send(()).unwrap();
+        let mut output = Vec::new();
+        let mut live = false;
+        let mut sent = false;
         tokio::time::timeout(Duration::from_secs(15), async {
-            assert!(matches!(
-                event_rx.recv().await,
-                Some(SessionEvent::Status {
-                    status: SessionStatus::Live
-                })
-            ));
-            resize.send((120, 40)).unwrap();
-            input.send(command.as_bytes().to_vec()).unwrap();
-            let mut output = Vec::new();
             loop {
                 match event_rx.recv().await {
-                    Some(SessionEvent::Data { data }) => output.extend(data),
-                    _ => panic!("shell closed before running the command"),
+                    Some(SessionEvent::Status {
+                        status: SessionStatus::Live,
+                    }) => live = true,
+                    Some(SessionEvent::Data { data }) => {
+                        let previous = output.len();
+                        output.extend(data);
+                        assert!(
+                            output.len() < 256 * 1024,
+                            "{shell:?}: excessive shell output"
+                        );
+                        // Stand in for the xterm parser. The worker handles the
+                        // initial cursor request; any queries it forwards need
+                        // a terminal reply, including ConPTY's startup DA1.
+                        if cfg!(windows) {
+                            for (query, response) in [
+                                (CURSOR_QUERY, b"\x1b[1;1R".as_slice()),
+                                (b"\x1b[c", b"\x1b[?1;2c"),
+                                (b"\x1b[0c", b"\x1b[?1;2c"),
+                            ] {
+                                for _ in 0..new_requests(&output, previous, query) {
+                                    input.send(response.to_vec()).unwrap();
+                                }
+                            }
+                        }
+                    }
+                    other => panic!("{shell:?}: expected shell output, got {other:?}"),
                 }
-                if output
-                    .windows(b"STILL_WORKER_READY".len())
-                    .any(|data| data == b"STILL_WORKER_READY")
-                {
+                let text = terminal_text(&output);
+                if sent && text.contains("STILL_WORKER_READY") {
                     break;
+                }
+                // Live means the PTY writer is ready; a Windows shell can
+                // still be initializing its line editor. Type at its prompt.
+                if !sent && live && (!cfg!(windows) || text.trim_end().ends_with('>')) {
+                    resize.send((120, 40)).unwrap();
+                    input.send(command.as_bytes().to_vec()).unwrap();
+                    sent = true;
                 }
             }
         })
         .await
-        .expect("read the shell's command output");
+        .unwrap_or_else(|_| {
+            panic!(
+                "{shell:?}: timed out (live={live}, command_sent={sent}); output tail: {:?}",
+                String::from_utf8_lossy(&output[output.len().saturating_sub(1024)..])
+            )
+        });
         if stop_with_exit {
             input
                 .send(if cfg!(windows) {
@@ -595,13 +638,18 @@ mod tests {
 
     #[cfg(windows)]
     #[tokio::test]
-    async fn conpty_worker_runs_cmd_and_powershell_without_ssh() {
+    async fn conpty_worker_runs_cmd_without_ssh() {
         worker_round_trip(
             LocalShell::Cmd,
-            "@set still_test_marker=READY\r@echo STILL_WORKER_%still_test_marker%\r",
+            "@for %i in (READY) do @echo STILL_WORKER_%i\r",
             true,
         )
         .await;
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn conpty_worker_runs_powershell_without_ssh() {
         worker_round_trip(
             LocalShell::Powershell,
             "Write-Output ('STILL_WORKER_' + 'READY')\r",
@@ -690,7 +738,7 @@ mod tests {
                 };
             let previous_len = output.len();
             output.extend_from_slice(&chunk);
-            let requests = cursor_requests(&output, previous_len);
+            let requests = new_requests(&output, previous_len, CURSOR_QUERY);
             let mut write_error = None;
             for _ in 0..requests {
                 if let Err(error) = pty
