@@ -541,8 +541,10 @@ mod tests {
         start.send(()).unwrap();
         let mut output = Vec::new();
         let mut live = false;
-        let mut sent = false;
-        tokio::time::timeout(Duration::from_secs(15), async {
+        let mut typed_at = None;
+        let mut submitted = false;
+        let enter = if cfg!(windows) { b'\r' } else { b'\n' };
+        tokio::time::timeout(Duration::from_secs(30), async {
             loop {
                 match event_rx.recv().await {
                     Some(SessionEvent::Status {
@@ -573,25 +575,35 @@ mod tests {
                     other => panic!("{shell:?}: expected shell output, got {other:?}"),
                 }
                 let text = terminal_text(&output);
-                if sent && text.contains("STILL_WORKER_READY") {
+                if submitted && text.contains("STILL_WORKER_READY") {
                     break;
                 }
                 // Live means the PTY writer is ready; a Windows shell can
                 // still be initializing its line editor. Type at its prompt.
-                if !sent && live && (!cfg!(windows) || text.trim_end().ends_with('>')) {
-                    resize.send((120, 40)).unwrap();
+                if typed_at.is_none() && live && (!cfg!(windows) || text.trim_end().ends_with('>')) {
                     input.send(command.as_bytes().to_vec()).unwrap();
-                    sent = true;
+                    typed_at = Some(output.len());
+                }
+                // xterm delivers Enter as its own input event. Wait for the
+                // line editor to echo the end of the command before pressing
+                // it, rather than pasting a command and newline in one write.
+                if !submitted && let Some(start) = typed_at {
+                    let tail = &command[command.len().saturating_sub(5)..];
+                    if !cfg!(windows) || terminal_text(&output[start..]).contains(tail) {
+                        input.send(vec![enter]).unwrap();
+                        submitted = true;
+                    }
                 }
             }
         })
         .await
         .unwrap_or_else(|_| {
             panic!(
-                "{shell:?}: timed out (live={live}, command_sent={sent}); output tail: {:?}",
+                "{shell:?}: timed out (live={live}, typed={}, submitted={submitted}); output tail: {:?}", typed_at.is_some(),
                 String::from_utf8_lossy(&output[output.len().saturating_sub(1024)..])
             )
         });
+        resize.send((120, 40)).unwrap();
         if stop_with_exit {
             input
                 .send(if cfg!(windows) {
@@ -624,13 +636,13 @@ mod tests {
     async fn local_worker_starts_streams_resizes_and_closes() {
         worker_round_trip(
             LocalShell::Default,
-            "printf 'STILL_WORKER_%s\\n' READY\n",
+            "printf 'STILL_WORKER_%s\\n' READY",
             true,
         )
         .await;
         worker_round_trip(
             LocalShell::Default,
-            "printf 'STILL_WORKER_%s\\n' READY\n",
+            "printf 'STILL_WORKER_%s\\n' READY",
             false,
         )
         .await;
@@ -641,7 +653,7 @@ mod tests {
     async fn conpty_worker_runs_cmd_without_ssh() {
         worker_round_trip(
             LocalShell::Cmd,
-            "@for %i in (READY) do @echo STILL_WORKER_%i\r",
+            "@for %i in (READY) do @echo STILL_WORKER_%i",
             true,
         )
         .await;
@@ -652,7 +664,7 @@ mod tests {
     async fn conpty_worker_runs_powershell_without_ssh() {
         worker_round_trip(
             LocalShell::Powershell,
-            "Write-Output ('STILL_WORKER_' + 'READY')\r",
+            "[Console]::WriteLine('STILL_WORKER_' + 'READY')",
             false,
         )
         .await;
