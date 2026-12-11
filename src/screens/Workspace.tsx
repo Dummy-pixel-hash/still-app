@@ -10,7 +10,9 @@ import {
 import WindowNav from "../components/WindowNav"
 import { agentConnectionId } from "../agents/workspace"
 import { useAgentStorageError } from "../session/agentStorage"
-const RemoteAgentWorkspace = lazy(() => import("../components/RemoteAgentWorkspace"))
+const RemoteAgentWorkspace = lazy(() => import.meta.env.MODE === "agents-preview"
+  ? import("../components/EmbeddedAgentsPanel")
+  : import("../components/RemoteAgentWorkspace"))
 
 import TerminalOverlay, { MORPH_MS, type OpenState } from "../components/TerminalOverlay"
 import AuthDialog from "../components/AuthDialog"

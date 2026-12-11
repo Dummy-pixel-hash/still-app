@@ -5,6 +5,8 @@
   "description": "Still — persistent remote terminal. Production application bootstrap (React + xterm.js + Tauri 2 + Rust).",
   "type": "module",
   "scripts": {
+    "desktop:agents": "tauri build --config src-tauri/tauri.agents-preview.conf.json",
+    "agents:prepare": "node scripts/build-agents-preview.mjs --assets-only",
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",

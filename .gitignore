@@ -1,6 +1,7 @@
 node_modules/
 dist/
 src-tauri/target/
+src-tauri/.agents-ui/
 src-tauri/gen/
 .vite/
 *.tsbuildinfo

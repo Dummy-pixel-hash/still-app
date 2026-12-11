@@ -1,0 +1,13 @@
+{
+  "productName": "Still Workspace Preview",
+  "mainBinaryName": "still-workspace-preview",
+  "identifier": "dev.still.workspace.preview",
+  "build": {
+    "beforeBuildCommand": "node scripts/build-agents-preview.mjs",
+    "beforeDevCommand": "npm run dev -- --mode agents-preview"
+  },
+  "bundle": {
+    "createUpdaterArtifacts": false,
+    "resources": { ".agents-ui/": "still-agents/" }
+  }
+}

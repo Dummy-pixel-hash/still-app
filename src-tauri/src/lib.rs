@@ -3,6 +3,8 @@
 //! Session engine: SSH + tmux for remote sessions, ConPTY for Windows shells.
 
 mod agent;
+#[cfg(desktop)]
+mod agents_panel;
 mod agent_history;
 mod agent_git;
 mod agent_store;
@@ -119,7 +121,7 @@ pub fn run() {
     #[cfg(target_os = "android")]
     let builder = builder.plugin(updates::init());
     #[cfg(desktop)]
-    let builder = builder.on_menu_event(orb::on_menu_event);
+    let builder = agents_panel::register(builder).on_menu_event(orb::on_menu_event);
     builder
         .invoke_handler(tauri::generate_handler![
             still_ping,
