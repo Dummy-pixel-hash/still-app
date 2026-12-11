@@ -25,6 +25,12 @@ export type AuthMethod = "password" | "key" | "ask"
 
 /** Where a session executes. Missing values in older saved sessions mean SSH. */
 export type SessionTransport = "ssh" | "local"
+export type LocalShell = "default" | "powershell" | "cmd"
+export const LOCAL_SHELL_OPTIONS: Record<LocalShell, string> = {
+  default: "Default shell",
+  powershell: "Windows PowerShell",
+  cmd: "Command Prompt (cmd.exe)",
+}
 
 export type ConnState =
   | "disconnected"
@@ -36,6 +42,7 @@ export interface Session {
   id: string
   /** Omitted only for pre-transport records; those always remain SSH. */
   transport?: SessionTransport
+  localShell?: LocalShell
   name: string
   host: string
   port: number
@@ -106,6 +113,8 @@ export interface KeyEntry {
 }
 
 export interface SessionDraft {
+  transport?: SessionTransport
+  localShell?: LocalShell
   name: string
   host: string
   port: string

@@ -22,11 +22,14 @@ const sessions: Session[] = ["A", "B"].map(name => ({
 const terminals = new Map<string, Terminal>()
 const workspace = new URLSearchParams(location.search).has("workspace")
 const emptyWorkspace = new URLSearchParams(location.search).has("empty")
+const localWorkspace = new URLSearchParams(location.search).has("local-terminal")
+if (localWorkspace) sessions[0].host = "localhost"
 let generation = 0
 let mounts = 0
 let terminal: Terminal
 let readResolve: ((text: string) => void) | undefined
 const h = {
+  localCalls: [] as { action: string; id?: string; args?: unknown }[],
   writes: [] as number[][],
   copies: [] as string[],
   emits: [] as string[],
@@ -104,6 +107,19 @@ Terminal.prototype.open = function (parent) {
 }
 registerNativeBridge({
   ...mockBridge,
+  localTerminal: localWorkspace ? {
+    async connect(args) {
+      h.localCalls.push({ action: "connect", args })
+      return { sessionId: "local-fixture", status: "connecting" }
+    },
+    async start(id) {
+      h.localCalls.push({ action: "start", id })
+      const cb = sinks.get(id)
+      if (!cb) throw new Error("No local terminal subscriber")
+      cb({ type: "status", status: "connected" })
+      cb({ type: "data", data: Array.from(new TextEncoder().encode("Fixture local prompt> ")) })
+    },
+  } : undefined,
   async connect(args) { return { sessionId: workspace ? args.tmuxSession : `fixture-${++generation}`, status: "connecting" } },
   async status() { return { status: "connected", lastError: null } },
   async disconnect() {},

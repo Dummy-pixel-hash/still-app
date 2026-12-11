@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react"
 import {
   blankDraft,
+  LOCAL_SHELL_OPTIONS,
+  type LocalShell,
   type Session,
   type SessionDraft,
 } from "../types"
@@ -62,6 +64,8 @@ export default function SessionForm({
   const store = useStore()
   const [draft, setDraft] = useState<SessionDraft>(() => ({
     ...blankDraft(initial?.projectId ?? store.projects[0]?.id ?? ""),
+    transport: initial?.transport,
+    localShell: initial?.localShell ?? "default",
     name: initial?.name ?? "",
     host: initial?.host ?? "",
     port: String(initial?.port ?? 22),
@@ -75,6 +79,7 @@ export default function SessionForm({
   const [secret, setSecret] = useState("")
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [tried, setTried] = useState(false)
+  const local = draft.transport === "local"
 
   useEffect(() => {
     if (tried) setErrors(validateDraft(draft))
@@ -98,7 +103,7 @@ export default function SessionForm({
       <h2 className="font-serif text-3xl text-fg">{heading}</h2>
 
       <section className="flex flex-col gap-3">
-        <SectionLabel>Connection</SectionLabel>
+        <SectionLabel>{local ? "This PC" : "Connection"}</SectionLabel>
         <Field label="Name" error={errors.name}>
           <input
             className={inputClass}
@@ -109,7 +114,7 @@ export default function SessionForm({
           />
         </Field>
 
-        <div className="grid grid-cols-[1fr_110px] gap-3">
+        {!local && <div className="grid grid-cols-[1fr_110px] gap-3">
           <Field label="Host" error={errors.host}>
             <input
               className={`${inputClass} font-mono`}
@@ -130,10 +135,14 @@ export default function SessionForm({
               inputMode="numeric"
             />
           </Field>
-        </div>
+        </div>}
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <Field label="Username" error={errors.username}>
+          {local ? <Field label="Shell">
+            <select aria-label="Shell" className={inputClass} value={draft.localShell} onChange={(e) => set("localShell", e.target.value as LocalShell)}>
+              {Object.entries(LOCAL_SHELL_OPTIONS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            </select>
+          </Field> : <Field label="Username" error={errors.username}>
             <input
               className={`${inputClass} font-mono`}
               value={draft.username}
@@ -142,7 +151,7 @@ export default function SessionForm({
               aria-label="Username"
               spellCheck={false}
             />
-          </Field>
+          </Field>}
           <Field label="Working directory">
             <input
               className={`${inputClass} font-mono`}
@@ -180,7 +189,7 @@ export default function SessionForm({
         </Field>
       </section>
 
-      <section className="flex flex-col gap-2">
+      {!local && <section className="flex flex-col gap-2">
         <SectionLabel>Authentication</SectionLabel>
         <div className="grid grid-cols-3 gap-2">
           {(
@@ -266,7 +275,7 @@ export default function SessionForm({
           />
           Remember on this device <span className="font-mono text-xs text-faint">(OS keyring, native only)</span>
         </label>
-      </section>
+      </section>}
 
       <div className="mt-1 flex items-center justify-end gap-2">
         <button

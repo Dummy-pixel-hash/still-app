@@ -344,7 +344,7 @@ function SessionCard({
           type="button"
           data-card-open
           tabIndex={tabStop ? 0 : -1}
-          aria-label={`Open ${session.name} on ${session.host || "no host"}`}
+          aria-label={`Open ${session.name} on ${session.transport === "local" ? "this PC" : session.host || "no host"}`}
           aria-describedby={errorText ? errId : undefined}
           onFocus={() => onCardFocus?.(session.id)}
           onClick={(e) => onOpen(session, e.currentTarget.closest<HTMLElement>("[data-card]") ?? e.currentTarget)}
@@ -376,7 +376,7 @@ function SessionCard({
           <StatusBadge conn={conn} />
         </div>
         <div className="pointer-events-none mt-0.5 flex items-center justify-between gap-2 font-mono text-xs text-faint">
-          <span className="truncate">{session.host || "—"}</span>
+          <span className="truncate">{session.transport === "local" ? "This PC" : session.host || "—"}</span>
           <span className="sr-only">Theme {appearance.theme.name}</span>
         </div>
         {errorText ? <span id={errId} className="sr-only">Error: {errorText}</span> : null}

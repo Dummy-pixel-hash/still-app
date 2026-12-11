@@ -22,7 +22,7 @@ const card = readFileSync("src/components/SessionCard.tsx", "utf8");
 
 // --- FIX 1: rejection-safe connect ------------------------------------------
 ok("connect() rejection is caught inside connectSession",
-  /try\s*\{\s*\n?\s*res\s*=\s*await nativeBridge\.connect/.test(conns) &&
+  /try\s*\{\s*if \(args\.transport !== "local"\) \{\s*res\s*=\s*await nativeBridge\.connect/.test(conns) &&
   conns.includes("formatSetupError"));
 ok("rejected connect records error state with typed lastError",
   conns.includes("formatSetupError(e)") &&
@@ -69,7 +69,7 @@ ok("no arbitrary delay hacks in the connection path",
 ok("post-subscribe reconciliation reads authoritative status",
   conns.includes("await nativeBridge.status(res.sessionId)") &&
   conns.includes("adoptAuthoritativeStatus"));
-const adoptBody = conns.split("function adoptAuthoritativeStatus")[1].split("export interface ConnectRequest")[0];
+const adoptBody = conns.split("function adoptAuthoritativeStatus")[1].split("interface SshConnectRequest")[0];
 ok("reconciliation adopts only terminal/live states, never clobbers",
   adoptBody.includes('wireStatus === "closed"') &&
   adoptBody.includes('wireStatus === "live"') &&
@@ -78,7 +78,7 @@ ok("reconciliation adopts only terminal/live states, never clobbers",
   conns.includes("could clobber the live"));
 ok("stale listeners stay silent after supersede",
   conns.includes("attemptEpoch.get(localId) !== epoch"));
-ok("reconciliation documents why subscribe-first is impossible",
+ok("SSH reconciliation documents why subscribe-first is not used",
   conns.includes("server-generated session id") &&
   conns.includes("no replay"));
 

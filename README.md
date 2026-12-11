@@ -70,8 +70,9 @@ chmod +x Still_*.AppImage
 
 ### Bring a server, not a second laptop
 
-You'll need an **SSH-accessible server and an account you control**—a VPS, home
-server, or development box works. Your project files live there.
+For Agents or remote terminals, you'll need an **SSH-accessible server and an
+account you control**—a VPS, home server, or development box works. Your project
+files live there.
 
 - **For Agents:** install **Node.js 22+ (recommended)** and at least one supported
   coding agent on the server. Still's worker needs Node.js 20+, but individual agents
@@ -127,6 +128,16 @@ Finish by explaining what changed and anything I should test myself.
 ```
 
 ### Prefer the terminal?
+
+On Windows, choose **New session → Local terminal on this PC** to open PowerShell
+or Command Prompt without SSH or tmux. Leave the working directory blank to start
+in your home folder. Minimizing the terminal keeps it running while Still is open;
+disconnecting it or quitting Still ends the local shell.
+
+An existing `localhost` card is still an SSH connection. If it reports that port
+22 refused the connection, create a local terminal card instead.
+
+For a remote terminal:
 
 Choose **New session**, enter your server details (or use a saved preset), then
 select **Create & connect**. Verify the host, sign in, and work as usual. Each card

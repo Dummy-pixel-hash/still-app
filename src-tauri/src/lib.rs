@@ -1,7 +1,6 @@
 //! Still production native backend entry.
 //!
-//! Real session engine: SSH (russh) + tmux attach-or-create per session,
-//! one worker task per session id, Tauri events back to the renderer.
+//! Session engine: SSH + tmux for remote sessions, ConPTY for Windows shells.
 
 mod agent;
 mod agent_history;
@@ -159,6 +158,8 @@ pub fn run() {
             orb::still_orb_snapshot,
             orb::still_orb_command,
             commands::still_connect,
+            commands::still_connect_local,
+            commands::still_start_local,
             commands::still_write,
             commands::still_resize,
             commands::still_refresh,

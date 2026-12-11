@@ -14,6 +14,7 @@ import {
   type ConnectArgs,
   type ConnectResult,
   type HostKeyPrompt,
+  type LocalConnectArgs,
   type StatusResult,
 } from "../bridge/nativeBridge"
 import { FONT_DEFAULT, STILL_THEME, buildXtermTheme } from "../terminal/appearance"
@@ -925,10 +926,18 @@ function adoptAuthoritativeStatus(
   }
 }
 
-export interface ConnectRequest extends Omit<ConnectArgs, "tmuxSession"> {
+interface SshConnectRequest extends Omit<ConnectArgs, "tmuxSession"> {
   localId: string
   tmuxSession: string
+  transport?: "ssh"
 }
+
+export interface LocalConnectRequest extends LocalConnectArgs {
+  localId: string
+  transport: "local"
+}
+
+export type ConnectRequest = SshConnectRequest | LocalConnectRequest
 
 export async function connectSession(req: ConnectRequest): Promise<void> {
   // Never rejects for connect/setup failures: the registry entry IS the
@@ -960,7 +969,13 @@ export async function connectSession(req: ConnectRequest): Promise<void> {
     let res: ConnectResult
     const tConnect = Date.now()
     try {
-      res = await nativeBridge.connect({ ...args })
+      if (args.transport !== "local") {
+        res = await nativeBridge.connect({ ...args })
+      } else {
+        if (!nativeBridge.localTerminal) throw new Error("Local terminals require the Windows desktop app.")
+        const { transport: _, ...localArgs } = args
+        res = await nativeBridge.localTerminal.connect(localArgs)
+      }
     } catch (e) {
       diagFail("CONNECT_REJECTED", localId, e, undefined, Date.now() - tConnect)
       if (!attempt.isCurrent()) return
@@ -1000,7 +1015,7 @@ export async function connectSession(req: ConnectRequest): Promise<void> {
             const next = mapNativeStatus(event.status)
             const cur = entries.get(localId)
             // Ignore stale terminal states racing an in-flight attempt.
-            if (next === "disconnected" && cur?.nativeId && cur.state === "connecting") return
+            if (args.transport !== "local" && next === "disconnected" && cur?.nativeId && cur.state === "connecting") return
             setEntry(localId, { state: next })
           } else if (event.type === "hostKeyPrompt") {
             // M5: untrusted/changed key — worker refused BEFORE auth. Surface the
@@ -1058,9 +1073,26 @@ export async function connectSession(req: ConnectRequest): Promise<void> {
     // DIAG-ONLY: listen resolved (Tauri event IPC OK).
     diagOk("SUBSCRIBE_RESOLVED", localId, res.sessionId, Date.now() - tSub)
 
+    if (args.transport === "local") {
+      // Subscribe first: a local shell can print its prompt or exit before
+      // even the first IPC status check completes.
+      try {
+        await nativeBridge.localTerminal!.start(res.sessionId)
+      } catch (e) {
+        if (!attempt.isCurrent()) return
+        unlisten()
+        unsubscribers.delete(localId)
+        await reapOrphan(res.sessionId)
+        if (attempt.isCurrent()) setEntry(localId, { state: "error", lastError: formatSetupError(e), nativeId: null })
+      } finally {
+        cancelHangSnapshot()
+      }
+      return
+    }
+
     // Reconciliation: the worker may have emitted terminal events
     // (HostKeyPrompt/Error/Status) in the gap between native connection
-    // creation and our subscription — Tauri events are fire-and-forget with
+    // creation and our subscription — SSH session events are fire-and-forget with
     // no replay. True subscribe-before-connect is impossible here: the event
     // topic contains the server-generated session id, which only exists
     // after connect returns. The Rust side mirrors authoritative worker

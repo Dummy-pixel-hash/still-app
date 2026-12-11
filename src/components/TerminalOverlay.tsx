@@ -21,6 +21,7 @@ import {
 import { splitErrorText } from "../bridge/errors"
 import { nativeBridge } from "../bridge/nativeBridge"
 import { setSessionAppearance } from "../session/store"
+import { localConnectRequest } from "../session/connectRequest"
 import { FONT_DEFAULT, clampFontSize } from "../terminal/appearance"
 import { terminalCssVars, useTerminalAppearance } from "../terminal/useTerminalAppearance"
 import type { ImageInsertStyle, Session } from "../types"
@@ -372,6 +373,7 @@ export default function TerminalOverlay({
       } catch {
         // Fall back to 80x24.
       }
+      if (s.transport === "local") return localConnectRequest(s, dims.cols, dims.rows)
       const base = {
         localId: s.id,
         host: s.host,
@@ -648,9 +650,14 @@ export default function TerminalOverlay({
                 {state === "error" ? (
                   <ErrorLine raw={lastError} fallback="Connection failed." />
                 ) : (
-                  <p className="font-mono text-xs text-dim">Not connected. Remote tmux persists server-side.</p>
+                  <p className="font-mono text-xs text-dim">{session?.transport === "local" ? "Local shell closed." : "Not connected. Remote tmux persists server-side."}</p>
                 )}
-                {session && session.authMethod === "password" && (
+                {state === "error" && nativeBridge.localTerminal && session?.transport !== "local" &&
+                  /^(localhost|127\.0\.0\.1|\[?::1\]?)$/i.test(session?.host ?? "") &&
+                  /connection refused|actively refused|os error 10061/i.test(lastError ?? "") && (
+                  <p className="text-xs text-dim">To open CMD or PowerShell without SSH, use New session → Local terminal on this PC.</p>
+                )}
+                {session && session.transport !== "local" && session.authMethod === "password" && (
                   <div className="flex flex-col gap-1">
                     <label htmlFor={`${uid}-pw`} className="text-xs text-dim">
                       Password
@@ -688,7 +695,7 @@ export default function TerminalOverlay({
                         ? "Retry"
                         : "Connect"}
                   </button>
-                  {session && session.authMethod === "password" && (
+                  {session && session.transport !== "local" && session.authMethod === "password" && (
                     <label className="flex items-center gap-1.5 font-mono text-xs text-dim">
                       <input
                         type="checkbox"
@@ -785,7 +792,7 @@ export default function TerminalOverlay({
           <span aria-hidden className="font-mono text-dim">›_</span>
           <span className="min-w-0 truncate font-medium text-fg">{session?.name}</span>
           <span className="hidden max-w-[16rem] truncate font-mono text-dim md:inline">
-            {session?.host}
+            {session?.transport === "local" ? "This PC" : session?.host}
           </span>
           <button
             type="button"

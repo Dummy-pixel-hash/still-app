@@ -1047,7 +1047,8 @@ pub async fn still_agent_check(state: State<'_, AppState>, args: CheckArgs) -> R
         let owner = state.sessions.lock().await.get(&args.native_session_id).cloned()
             .ok_or_else(|| StillError::friendly("agent_session", "Connect the selected server first."))?;
         let session = owner.lock().await;
-        let host = json!([session.config.host.to_lowercase(), session.config.port, session.config.username]).to_string();
+        let config = session.ssh_config()?;
+        let host = json!([config.host.to_lowercase(), config.port, config.username]).to_string();
         validate_custom_host(Some(custom), &host)?;
     }
     let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
@@ -1366,7 +1367,8 @@ pub async fn still_agent_shared_operation(app: AppHandle, state: State<'_, AppSt
     let owner = state.sessions.lock().await.get(&args.native_session_id).cloned().ok_or_else(|| StillError::friendly("agent_session", "Connect and verify this account before syncing changes."))?;
     let server = owner.lock().await;
     if server.status != SessionStatus::Live { return Err(StillError::friendly("agent_session", "The account is offline. Your change remains saved on this device.")); }
-    let host_key = json!([server.config.host.to_lowercase(), server.config.port, server.config.username]).to_string();
+    let config = server.ssh_config()?;
+    let host_key = json!([config.host.to_lowercase(), config.port, config.username]).to_string();
     drop(server);
     let result = shared_library_call(&args.native_session_id, json!({"method":"mutate","input":args.input})).await?;
     if let Some(current) = result.get("current") {
@@ -1407,7 +1409,8 @@ async fn remote_library_page(app: AppHandle, state: State<'_, AppState>, args: R
     let owner = state.sessions.lock().await.get(&args.native_session_id).cloned().ok_or_else(|| StillError::friendly("agent_session", "Connect and verify this server first."))?;
     let server = owner.lock().await;
     if server.status != SessionStatus::Live { return Err(StillError::friendly("agent_session", "Wait for the SSH connection.")); }
-    let host_key = json!([server.config.host.to_lowercase(), server.config.port, server.config.username]).to_string();
+    let config = server.ssh_config()?;
+    let host_key = json!([config.host.to_lowercase(), config.port, config.username]).to_string();
     let local_session_id = format!("agents:{host_key}");
     drop(server);
     let mut page = shared_library_call(&args.native_session_id, json!({"method":"list","options":{"after":args.after.unwrap_or_default(),"limit":100}})).await?;
@@ -1674,7 +1677,7 @@ pub async fn still_agent_start(
                 "Wait until the selected SSH connection is live, then start the agent.",
             ));
         }
-        session.config.clone()
+        session.ssh_config()?.clone()
     };
     let host_key = json!([config.host.to_lowercase(), config.port, config.username]).to_string();
     validate_custom_host(args.custom_agent.as_ref(), &host_key)?;
@@ -3589,7 +3592,8 @@ pub async fn still_agent_attach(app: AppHandle, state: State<'_, AppState>, args
     let owner = state.sessions.lock().await.get(&args.native_session_id).cloned().ok_or_else(|| StillError::friendly("agent_session", "Reconnect and verify this server first."))?;
     let server = owner.lock().await;
     if server.status != SessionStatus::Live { return Err(StillError::friendly("agent_session", "Wait until the SSH connection is live.")); }
-    let host_key = json!([server.config.host.to_lowercase(), server.config.port, server.config.username]).to_string();
+    let config = server.ssh_config()?;
+    let host_key = json!([config.host.to_lowercase(), config.port, config.username]).to_string();
     drop(server);
     let existing = registry().lock().await.get(&args.execution_id).cloned();
     let saved = if let Some(row) = &existing { row.lock().await.snapshot.clone() }

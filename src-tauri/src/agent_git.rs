@@ -240,7 +240,8 @@ async fn current_context(state: &AppState, native_session_id: &str) -> Result<Cu
         registry().lock().await.evict_session(native_session_id);
         return Err(friendly("agent_git_session", "The selected server is not connected."));
     }
-    let host_key = json!([session.config.host.to_lowercase(), session.config.port, session.config.username]).to_string();
+    let config = session.ssh_config()?;
+    let host_key = json!([config.host.to_lowercase(), config.port, config.username]).to_string();
     Ok(CurrentContext { host_key, connection_key })
 }
 

@@ -73,6 +73,7 @@ export default function WorkspaceDialogs({
                 // Metadata only — never auto-connects, tmux identity kept.
                 updateSession(editing.id, {
                   name: draft.name.trim(),
+                  localShell: draft.transport === "local" ? draft.localShell : undefined,
                   host: draft.host.trim(),
                   port: Number.parseInt(draft.port, 10) || 22,
                   username: draft.username.trim(),

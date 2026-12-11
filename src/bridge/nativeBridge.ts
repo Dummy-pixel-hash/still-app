@@ -81,6 +81,14 @@ export type Unsubscribe = () => void
 /** Auth method selected in the renderer. The secret itself is passed per-call only. */
 export type AuthKind = "password" | "privateKey"
 
+/** Arguments for starting a shell on this computer. */
+export interface LocalConnectArgs {
+  shell?: import("../types").LocalShell
+  workingDirectory: string
+  cols: number
+  rows: number
+}
+
 /** Arguments for establishing a native SSH+tmux session. */
 export interface ConnectArgs {
   host: string
@@ -155,6 +163,10 @@ export interface StatusResult {
 export interface NativeBridge extends OrbBridge {
   readonly adapterName: string
   readonly isDevelopmentAdapter: boolean
+  localTerminal?: {
+    connect(args: LocalConnectArgs): Promise<ConnectResult>
+    start(sessionId: string): Promise<void>
+  }
 
   agentLibrary(): Promise<AgentLibrary>
   agentHistory(conversationId: string, before?: number): Promise<import("../agents/types").AgentHistoryPage>

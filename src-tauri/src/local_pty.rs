@@ -1,14 +1,15 @@
-//! Cross-platform PTY primitives used by the detached local-session host.
-//! This module owns only the PTY; process lifetime and reattach belong to the
-//! host process, not to a Tauri window or renderer.
+//! Native PTY and its app-owned local terminal worker. No SSH or tmux.
 
+use crate::core::{SessionEvent, SessionStatus, StillError};
 use anyhow::{Context, Result, bail};
 use portable_pty::{Child, CommandBuilder, MasterPty, PtySize, native_pty_system};
+use serde::Deserialize;
 use std::{
     fs,
     io::{Read, Write},
     path::{Path, PathBuf},
 };
+use tokio::sync::{mpsc, oneshot};
 
 const MIN_COLS: u16 = 20;
 const MAX_COLS: u16 = 500;
@@ -37,21 +38,25 @@ impl LocalPty {
         let cwd = {
             use std::path::{Component, Prefix};
             let mut components = cwd.components();
-            if let Some(Component::Prefix(prefix)) = components.next()
-                && let Prefix::VerbatimDisk(drive) = prefix.kind()
-            {
-                // canonicalize() returns \\?\C:\..., which cmd.exe treats as
-                // unsupported UNC and silently replaces with C:\Windows.
-                let mut directory = PathBuf::from(format!("{}:", char::from(drive)));
-                directory.push(components.as_path());
-                if fs::canonicalize(&directory)? != cwd {
-                    bail!(
-                        "Local working directory requires unsupported Windows verbatim-path semantics."
-                    );
+            match components.next() {
+                Some(Component::Prefix(prefix)) => match prefix.kind() {
+                    Prefix::VerbatimDisk(drive) => {
+                        // cmd.exe treats the \\?\C:\ prefix as unsupported UNC.
+                        let mut directory = PathBuf::from(format!("{}:", char::from(drive)));
+                        directory.push(components.as_path());
+                        if fs::canonicalize(&directory)? != cwd {
+                            bail!(
+                                "Local working directory requires unsupported Windows verbatim-path semantics."
+                            );
+                        }
+                        directory
+                    }
+                    Prefix::Disk(_) => cwd,
+                    _ => bail!("Choose a working directory on a Windows drive, such as C:\\Users."),
+                },
+                _ => {
+                    bail!("Choose a working directory on a Windows drive, such as C:\\Users.");
                 }
-                directory
-            } else {
-                cwd
             }
         };
 
@@ -68,17 +73,8 @@ impl LocalPty {
 
         let system = native_pty_system();
         let pair = system
-            .openpty(PtySize {
-                rows: rows.clamp(MIN_ROWS, MAX_ROWS),
-                cols: cols.clamp(MIN_COLS, MAX_COLS),
-                pixel_width: 0,
-                pixel_height: 0,
-            })
+            .openpty(pty_size(cols.into(), rows.into()))
             .context("Could not allocate a local pseudo-terminal")?;
-        let child = pair
-            .slave
-            .spawn_command(command)
-            .with_context(|| format!("Could not start local shell {shell}"))?;
         let reader = pair
             .master
             .try_clone_reader()
@@ -87,6 +83,10 @@ impl LocalPty {
             .master
             .take_writer()
             .context("Could not write to local terminal")?;
+        let child = pair
+            .slave
+            .spawn_command(command)
+            .with_context(|| format!("Could not start local shell {shell}"))?;
         Ok(Self {
             master: pair.master,
             reader,
@@ -104,12 +104,7 @@ impl LocalPty {
 
     pub fn resize(&self, cols: u16, rows: u16) -> Result<()> {
         self.master
-            .resize(PtySize {
-                rows: rows.clamp(MIN_ROWS, MAX_ROWS),
-                cols: cols.clamp(MIN_COLS, MAX_COLS),
-                pixel_width: 0,
-                pixel_height: 0,
-            })
+            .resize(pty_size(cols.into(), rows.into()))
             .context("Could not resize local terminal")
     }
 
@@ -122,17 +117,290 @@ impl LocalPty {
     }
 }
 
+fn pty_size(cols: u32, rows: u32) -> PtySize {
+    PtySize {
+        cols: cols.clamp(MIN_COLS.into(), MAX_COLS.into()) as u16,
+        rows: rows.clamp(MIN_ROWS.into(), MAX_ROWS.into()) as u16,
+        pixel_width: 0,
+        pixel_height: 0,
+    }
+}
+
+#[derive(Clone, Copy, Default, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum LocalShell {
+    #[default]
+    Default,
+    Powershell,
+    Cmd,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LocalOptions {
+    #[serde(default)]
+    shell: LocalShell,
+    working_directory: Option<String>,
+    cols: Option<u32>,
+    rows: Option<u32>,
+}
+
+fn local_directory(raw: Option<&str>) -> Result<PathBuf> {
+    let directory = match raw.map(str::trim).filter(|path| !path.is_empty()) {
+        None | Some("~") => std::env::home_dir().context("Could not find your home folder"),
+        Some(path) if Path::new(path).is_absolute() => Ok(PathBuf::from(path)),
+        _ => bail!("Enter an absolute local folder path or leave it blank for your home folder."),
+    }?;
+    #[cfg(windows)]
+    if !matches!(directory.components().next(), Some(std::path::Component::Prefix(prefix))
+        if matches!(prefix.kind(), std::path::Prefix::Disk(_) | std::path::Prefix::VerbatimDisk(_)))
+    {
+        bail!("Choose a working directory on a Windows drive, such as C:\\Users.");
+    }
+    Ok(directory)
+}
+
+fn launch(options: LocalOptions) -> Result<LocalPty> {
+    let cwd = local_directory(options.working_directory.as_deref())?;
+    let shell = match options.shell {
+        LocalShell::Default => default_shell(),
+        LocalShell::Powershell => windows_shell("powershell.exe"),
+        LocalShell::Cmd => windows_shell("cmd.exe"),
+    }
+    .context("The selected local shell was not found on this device")?;
+    let size = pty_size(options.cols.unwrap_or(80), options.rows.unwrap_or(24));
+    LocalPty::spawn(&cwd, size.cols, size.rows, Some(&shell))
+}
+
+pub(crate) async fn run_session(
+    options: LocalOptions,
+    start: oneshot::Receiver<()>,
+    events: mpsc::UnboundedSender<SessionEvent>,
+    input: mpsc::UnboundedReceiver<Vec<u8>>,
+    resize: mpsc::UnboundedReceiver<(u32, u32)>,
+    mut shutdown: oneshot::Receiver<()>,
+) {
+    tokio::select! {
+        biased;
+        _ = &mut shutdown => return,
+        ready = start => if ready.is_err() { return; },
+    }
+    let output = events.clone();
+    let result = tokio::task::spawn_blocking(move || {
+        if !matches!(
+            shutdown.try_recv(),
+            Err(oneshot::error::TryRecvError::Empty)
+        ) {
+            return Ok(());
+        }
+        pump_local(launch(options)?, &output, input, resize, shutdown)
+    })
+    .await;
+    let error = match result {
+        Ok(Ok(())) => None,
+        Ok(Err(error)) => Some(format!("{error:#}")),
+        Err(error) => Some(error.to_string()),
+    };
+    let _ = events.send(match error {
+        Some(message) => SessionEvent::Error {
+            error: StillError::friendly("local_terminal", message),
+        },
+        None => SessionEvent::Status {
+            status: SessionStatus::Closed,
+        },
+    });
+}
+
+// portable-pty enables ConPTY cursor inheritance. Answer its initial DSR in
+// the native worker, even if the xterm view has already been minimized. Only
+// the first query is consumed; subsequent shell/application queries go to xterm.
+const CURSOR_QUERY: &[u8] = b"\x1b[6n";
+
+fn startup_bytes(pending: &mut Vec<u8>, bytes: &[u8], reply: impl FnOnce() -> bool) -> Vec<u8> {
+    pending.extend_from_slice(bytes);
+    if let Some(i) = pending
+        .windows(CURSOR_QUERY.len())
+        .position(|chunk| chunk == CURSOR_QUERY)
+    {
+        if reply() {
+            pending.drain(i..i + CURSOR_QUERY.len());
+        }
+        return std::mem::take(pending);
+    }
+    let keep = (1..CURSOR_QUERY.len())
+        .rev()
+        .find(|&n| pending.ends_with(&CURSOR_QUERY[..n]))
+        .unwrap_or(0);
+    let tail = pending.split_off(pending.len() - keep);
+    std::mem::replace(pending, tail)
+}
+
+fn pump_local(
+    pty: LocalPty,
+    events: &mpsc::UnboundedSender<SessionEvent>,
+    mut input: mpsc::UnboundedReceiver<Vec<u8>>,
+    mut resize: mpsc::UnboundedReceiver<(u32, u32)>,
+    mut shutdown: oneshot::Receiver<()>,
+) -> Result<()> {
+    use std::{
+        sync::atomic::{AtomicBool, Ordering},
+        thread,
+        time::Duration,
+    };
+
+    let LocalPty {
+        master,
+        mut reader,
+        mut writer,
+        mut child,
+    } = pty;
+    let runtime = tokio::runtime::Handle::current();
+    let writer_runtime = runtime.clone();
+    let (ready_tx, mut ready_rx) = oneshot::channel();
+    let (stop_tx, mut stop_rx) = oneshot::channel::<()>();
+    let ready = AtomicBool::new(!cfg!(windows));
+    let _ = events.send(SessionEvent::Status {
+        status: SessionStatus::Live,
+    });
+
+    thread::scope(|scope| {
+        scope.spawn(move || {
+            let mut buffer = [0; 16 * 1024];
+            let mut pending = Vec::new();
+            let mut startup = cfg!(windows).then_some(ready_tx);
+            loop {
+                let count = match reader.read(&mut buffer) {
+                    Ok(0) => break,
+                    Ok(count) => count,
+                    Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+                    Err(_) => break, // ConPTY's closed pipe / Unix PTY EOF
+                };
+                let data = if startup.as_ref().is_some_and(|tx| !tx.is_closed()) {
+                    startup_bytes(&mut pending, &buffer[..count], || {
+                        startup.take().is_some_and(|tx| tx.send(()).is_ok())
+                    })
+                } else {
+                    pending.extend_from_slice(&buffer[..count]);
+                    std::mem::take(&mut pending)
+                };
+                // Keep draining the pipe during close, even if the UI is gone.
+                if !data.is_empty() {
+                    let _ = events.send(SessionEvent::Data { data });
+                }
+            }
+            if !pending.is_empty() {
+                let _ = events.send(SessionEvent::Data { data: pending });
+            }
+        });
+
+        let ready = &ready;
+        scope.spawn(move || {
+            if cfg!(windows) {
+                let reply = writer_runtime.block_on(async {
+                    tokio::select! {
+                        biased;
+                        _ = &mut stop_rx => None,
+                        result = &mut ready_rx => result.ok().map(|_| true),
+                        // Some ConPTY versions don't ask for the cursor. Do
+                        // not leave input and resize waiting on those systems.
+                        _ = tokio::time::sleep(Duration::from_secs(2)) => Some(false),
+                    }
+                });
+                drop(ready_rx);
+                let Some(reply) = reply else {
+                    return;
+                };
+                if reply
+                    && writer
+                        .write_all(b"\x1b[1;1R")
+                        .and_then(|()| writer.flush())
+                        .is_err()
+                {
+                    return;
+                }
+                ready.store(true, Ordering::Release);
+            }
+            while let Some(bytes) = writer_runtime.block_on(async {
+                tokio::select! {
+                    biased;
+                    _ = &mut stop_rx => None,
+                    data = input.recv() => data,
+                }
+            }) {
+                if writer
+                    .write_all(&bytes)
+                    .and_then(|()| writer.flush())
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        });
+
+        let result = runtime.block_on(async {
+            let mut check_exit = tokio::time::interval(Duration::from_millis(100));
+            let mut latest = None;
+            let mut accept_resize = true;
+            loop {
+                tokio::select! {
+                    biased;
+                    _ = &mut shutdown => break Ok(()),
+                    _ = check_exit.tick() => match child.try_wait() {
+                        Ok(Some(_)) => break Ok(()),
+                        Ok(None) => {},
+                        Err(error) => break Err(error),
+                    },
+                    size = resize.recv() , if accept_resize => {
+                        if let Some(size) = size {
+                            latest = Some(size);
+                        } else {
+                            accept_resize = false;
+                        }
+                    }
+                }
+                if ready.load(Ordering::Acquire)
+                    && let Some((cols, rows)) = latest.take()
+                {
+                    let _ = master.resize(pty_size(cols, rows));
+                }
+            }
+        });
+        let _ = child.kill();
+        // Close the console while the reader is still draining it. Joining
+        // the reader before dropping the master can deadlock on Windows.
+        drop(master);
+        let _ = stop_tx.send(());
+        let _ = child.wait();
+        result.context("Could not wait for the local shell")
+    })
+}
+
+fn windows_shell(name: &str) -> Option<String> {
+    if !cfg!(windows) {
+        return None;
+    }
+    let system = PathBuf::from(std::env::var_os("SystemRoot")?).join("System32");
+    let path = match name {
+        "cmd.exe" => system.join(name),
+        "powershell.exe" => system.join("WindowsPowerShell").join("v1.0").join(name),
+        _ => return None,
+    };
+    (path.is_absolute() && path.is_file()).then(|| path.to_string_lossy().into_owned())
+}
+
 fn default_shell() -> Option<String> {
     #[cfg(windows)]
     {
-        for candidate in ["pwsh.exe", "powershell.exe", "cmd.exe"] {
-            if std::env::var_os("PATH").is_some_and(|path| {
-                std::env::split_paths(&path).any(|dir| dir.join(candidate).is_file())
-            }) {
-                return Some(candidate.to_owned());
-            }
-        }
-        None
+        std::env::var_os("PATH")
+            .and_then(|path| {
+                std::env::split_paths(&path)
+                    .filter(|dir| dir.is_absolute())
+                    .map(|dir| dir.join("pwsh.exe"))
+                    .find(|path| path.is_file())
+                    .map(|path| path.to_string_lossy().into_owned())
+            })
+            .or_else(|| windows_shell("powershell.exe"))
+            .or_else(|| windows_shell("cmd.exe"))
     }
     #[cfg(not(windows))]
     {
@@ -211,6 +479,135 @@ mod tests {
         assert_eq!(cursor_requests(b"\x1b[6n", 3), 1);
         assert_eq!(cursor_requests(b"\x1b[6ntext", 4), 0);
         assert_eq!(cursor_requests(b"\x1b[6ntext\x1b[6n", 8), 1);
+    }
+
+    #[test]
+    fn startup_cursor_reply_preserves_other_bytes_and_queries() {
+        let mut pending = Vec::new();
+        assert_eq!(
+            startup_bytes(&mut pending, b"prefix\x1b[", || panic!("not a query yet")),
+            b"prefix"
+        );
+        assert_eq!(
+            startup_bytes(&mut pending, b"6ntext\x1b[6n", || true),
+            b"text\x1b[6n"
+        );
+        assert!(pending.is_empty());
+        assert_eq!(
+            startup_bytes(&mut pending, b"\x1b[6n", || false),
+            b"\x1b[6n"
+        );
+    }
+
+    async fn worker_round_trip(shell: LocalShell, command: &str, stop_with_exit: bool) {
+        let (start, start_rx) = oneshot::channel();
+        let (shutdown, shutdown_rx) = oneshot::channel();
+        let (events, mut event_rx) = tokio::sync::mpsc::unbounded_channel();
+        let (input, input_rx) = tokio::sync::mpsc::unbounded_channel();
+        let (resize, resize_rx) = tokio::sync::mpsc::unbounded_channel();
+        let options = LocalOptions {
+            shell,
+            working_directory: Some(env::current_dir().unwrap().to_string_lossy().into_owned()),
+            cols: Some(80),
+            rows: Some(24),
+        };
+        let worker = tokio::spawn(run_session(
+            options,
+            start_rx,
+            events,
+            input_rx,
+            resize_rx,
+            shutdown_rx,
+        ));
+        assert!(matches!(
+            event_rx.try_recv(),
+            Err(tokio::sync::mpsc::error::TryRecvError::Empty)
+        ));
+        start.send(()).unwrap();
+        tokio::time::timeout(Duration::from_secs(15), async {
+            assert!(matches!(
+                event_rx.recv().await,
+                Some(SessionEvent::Status {
+                    status: SessionStatus::Live
+                })
+            ));
+            resize.send((120, 40)).unwrap();
+            input.send(command.as_bytes().to_vec()).unwrap();
+            let mut output = Vec::new();
+            loop {
+                match event_rx.recv().await {
+                    Some(SessionEvent::Data { data }) => output.extend(data),
+                    _ => panic!("shell closed before running the command"),
+                }
+                if output
+                    .windows(b"STILL_WORKER_READY".len())
+                    .any(|data| data == b"STILL_WORKER_READY")
+                {
+                    break;
+                }
+            }
+        })
+        .await
+        .expect("read the shell's command output");
+        if stop_with_exit {
+            input
+                .send(if cfg!(windows) {
+                    b"exit\r".to_vec()
+                } else {
+                    b"exit\n".to_vec()
+                })
+                .unwrap();
+        } else {
+            shutdown.send(()).unwrap();
+        }
+        tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                match event_rx.recv().await {
+                    Some(SessionEvent::Status {
+                        status: SessionStatus::Closed,
+                    }) => break,
+                    Some(SessionEvent::Data { .. }) => continue,
+                    _ => panic!("expected the local worker to report Closed"),
+                }
+            }
+            worker.await.unwrap();
+        })
+        .await
+        .expect("stop the local terminal worker");
+    }
+
+    #[cfg(not(windows))]
+    #[tokio::test]
+    async fn local_worker_starts_streams_resizes_and_closes() {
+        worker_round_trip(
+            LocalShell::Default,
+            "printf 'STILL_WORKER_%s\\n' READY\n",
+            true,
+        )
+        .await;
+        worker_round_trip(
+            LocalShell::Default,
+            "printf 'STILL_WORKER_%s\\n' READY\n",
+            false,
+        )
+        .await;
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn conpty_worker_runs_cmd_and_powershell_without_ssh() {
+        worker_round_trip(
+            LocalShell::Cmd,
+            "@set still_test_marker=READY\r@echo STILL_WORKER_%still_test_marker%\r",
+            true,
+        )
+        .await;
+        worker_round_trip(
+            LocalShell::Powershell,
+            "Write-Output ('STILL_WORKER_' + 'READY')\r",
+            false,
+        )
+        .await;
     }
 
     #[test]

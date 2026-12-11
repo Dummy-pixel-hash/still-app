@@ -121,6 +121,11 @@ export const tauriBridge: NativeBridge = {
     }
   },
 
+  localTerminal: typeof navigator !== "undefined" && /Windows/i.test(navigator.userAgent) ? {
+    connect: (args) => invoke<ConnectResult>("still_connect_local", { args }),
+    start: (sessionId) => invoke<void>("still_start_local", { args: { sessionId } }),
+  } : undefined,
+
   async connect(args: ConnectArgs): Promise<ConnectResult> {
     // DIAG-ONLY: trace invoke entry/exit + watchdog for unsettled invoke.
     // Semantics unchanged: single invoke, same return/throw.

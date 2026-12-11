@@ -337,10 +337,11 @@ pub enum SessionStatus {
 }
 
 pub struct LiveSession {
-    pub config: SshConfig,
+    /// Local terminals have no SSH identity and cannot be used by remote helpers.
+    pub config: Option<SshConfig>,
     pub status: SessionStatus,
     pub last_error: Option<StillError>,
-    /// Handle to pump input bytes into the SSH channel.
+    /// Handle to pump input bytes into the terminal transport.
     pub input_tx: mpsc::UnboundedSender<Vec<u8>>,
     /// Handle to request resize.
     pub resize_tx: mpsc::UnboundedSender<(u32, u32)>,
@@ -351,6 +352,16 @@ pub struct LiveSession {
     /// (Previously the sender was dropped at spawn, pre-resolving shutdown
     /// and letting the biased pump select kill healthy sessions instantly.)
     pub shutdown_tx: Option<tokio::sync::oneshot::Sender<()>>,
+    /// Local-only gate: don't start the shell until the renderer is listening.
+    pub start_tx: Option<tokio::sync::oneshot::Sender<()>>,
+}
+
+impl LiveSession {
+    pub fn ssh_config(&self) -> Result<&SshConfig, StillError> {
+        self.config.as_ref().ok_or_else(|| {
+            StillError::friendly("ssh_required", "This action requires an SSH connection.")
+        })
+    }
 }
 
 #[derive(Debug, Clone, Serialize)]

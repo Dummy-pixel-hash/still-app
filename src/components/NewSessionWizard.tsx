@@ -1,5 +1,6 @@
-import { useMemo, useState } from "react"
-import type { Project, SessionDraft } from "../types"
+import { useId, useMemo, useState } from "react"
+import { LOCAL_SHELL_OPTIONS, type LocalShell, type Project, type SessionDraft } from "../types"
+import { nativeBridge } from "../bridge/nativeBridge"
 import { loadPresets, presetDetail, savePresets, upsertPreset, type SessionPreset } from "../session/presets"
 
 const inputClass =
@@ -28,6 +29,7 @@ function Field({
 }
 
 const STEPS = ["Preset", "Name", "Server", "Login", "Project"] as const
+const LOCAL_STEPS = ["Preset", "Local terminal", "Project"] as const
 
 /** True when every char of `query` appears in `target` in order. */
 function subseq(query: string, target: string): boolean {
@@ -102,6 +104,13 @@ export default function NewSessionWizard({
   const [newProjectName, setNewProjectName] = useState("")
   const [showNewProject, setShowNewProject] = useState(projects.length === 0)
   const [tried, setTried] = useState(false)
+  const [local, setLocal] = useState(false)
+  const [localShell, setLocalShell] = useState<LocalShell>("default")
+  const [localName, setLocalName] = useState("")
+  const [localDirectory, setLocalDirectory] = useState("")
+  const directoryHintId = useId()
+  const steps = local ? LOCAL_STEPS : STEPS
+  const stepIndex = local && step === 4 ? 2 : step
 
   const matches = useMemo(() => {
     const ranked = presets
@@ -201,15 +210,17 @@ export default function NewSessionWizard({
       }
     }
     if (!pid) return
-    if (!host.trim() || portError(port)) return
-    autoSavePreset()
+    if (!local && (!host.trim() || portError(port))) return
+    if (!local) autoSavePreset()
     onSubmit({
-      name: name.trim(),
-      host: host.trim(),
-      port,
-      username: username.trim(),
+      transport: local ? "local" : "ssh",
+      localShell: local ? localShell : undefined,
+      name: local ? localName.trim() || (localShell === "default" ? "Local terminal" : LOCAL_SHELL_OPTIONS[localShell]) : name.trim(),
+      host: local ? "" : host.trim(),
+      port: local ? "" : port,
+      username: local ? "" : username.trim(),
       projectId: pid,
-      workingDirectory: workingDirectory.trim() || "~",
+      workingDirectory: (local ? localDirectory : workingDirectory).trim() || "~",
       authMethod: "ask",
       keyId: "",
       remember: false,
@@ -221,15 +232,15 @@ export default function NewSessionWizard({
       <div className="flex items-baseline justify-between gap-3">
         <h2 className="font-serif text-3xl text-fg">New session</h2>
         <span className="font-mono text-xs text-faint">
-          {step + 1} / {STEPS.length} · {STEPS[step]}
+          {stepIndex + 1} / {steps.length} · {steps[stepIndex]}
         </span>
       </div>
       <div className="mt-3 flex items-center gap-1.5" aria-hidden>
-        {STEPS.map((s, i) => (
+        {steps.map((s, i) => (
           <span
             key={s}
             className={`h-1 flex-1 rounded-full transition-colors ${
-              i <= step ? "bg-white/50" : "bg-white/10"
+              i <= stepIndex ? "bg-white/50" : "bg-white/10"
             }`}
           />
         ))}
@@ -244,6 +255,12 @@ export default function NewSessionWizard({
               presetEnter()
             }}
           >
+            {nativeBridge.localTerminal ? (
+              <button type="button" className="rounded-lg border border-white/15 bg-white/[0.05] px-3 py-2 text-left text-[13px] text-fg hover:border-white/30"
+                onClick={() => { setLocal(true); go(1, 1) }}>
+                Local terminal on this PC <span className="block text-xs text-dim">PowerShell or Command Prompt · no SSH</span>
+              </button>
+            ) : null}
             <Field label="Find a preset">
               <input
                 autoFocus
@@ -319,7 +336,25 @@ export default function NewSessionWizard({
           </form>
         ) : null}
 
-        {step === 1 ? (
+        {step === 1 && local ? (
+          <form className="mt-5 flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); go(4, 1) }}>
+            <Field label="Shell">
+              <select autoFocus aria-label="Shell" className={inputClass} value={localShell} onChange={(e) => setLocalShell(e.target.value as LocalShell)}>
+                {Object.entries(LOCAL_SHELL_OPTIONS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+              </select>
+            </Field>
+            <Field label="Name (optional)">
+              <input className={inputClass} value={localName} onChange={(e) => setLocalName(e.target.value)} />
+            </Field>
+            <Field label="Working directory">
+              <input aria-describedby={directoryHintId} className={`${inputClass} font-mono`} value={localDirectory} onChange={(e) => setLocalDirectory(e.target.value)} placeholder="Home folder" spellCheck={false} />
+            </Field>
+            <p id={directoryHintId} className="text-xs text-dim">Enter an absolute path, or leave blank to start in your home folder.</p>
+            <WizardFooter onBack={() => { setLocal(false); go(0, -1) }} nextLabel="Continue →" />
+          </form>
+        ) : null}
+
+        {step === 1 && !local ? (
           <form
             className="mt-5 flex flex-col gap-3"
             onSubmit={(e) => {
@@ -482,13 +517,13 @@ export default function NewSessionWizard({
             <div className="mt-1 flex items-center justify-between">
               <button
                 type="button"
-                onClick={() => go(3, -1)}
+                onClick={() => go(local ? 1 : 3, -1)}
                 className="rounded-full px-4 py-2 text-[13px] text-dim transition hover:bg-white/[0.06] hover:text-fg"
               >
                 ← Back
               </button>
               <div className="flex items-center gap-2">
-                <button
+                {!local ? <button
                   type="button"
                   onClick={saveCurrentAsPreset}
                   disabled={!host.trim()}
@@ -496,12 +531,12 @@ export default function NewSessionWizard({
                   className="rounded-full border border-dashed border-white/15 px-4 py-2 text-[13px] text-dim transition hover:border-white/25 hover:text-fg disabled:opacity-40"
                 >
                   ★ Save preset
-                </button>
+                </button> : null}
                 <button
                   type="submit"
                   className="rounded-full bg-[#e8e2e6] px-5 py-2 text-[13px] font-medium text-[#17171a] transition hover:bg-white"
                 >
-                  Create & connect
+                  {local ? "Create & open" : "Create & connect"}
                 </button>
               </div>
             </div>

@@ -2,7 +2,8 @@
 //!
 //! Renderer contract (frontend/src/lib/session.ts):
 //! - `still_connect(args)` -> { sessionId, status }  (spawns worker; streams events)
-//! - `still_write({sessionId, data: number[]})`      (xterm.js onData -> SSH)
+//! - `still_connect_local(args)` / `still_start_local({sessionId})` (ConPTY)
+//! - `still_write({sessionId, data: number[]})`      (xterm.js onData -> PTY)
 //! - `still_resize({sessionId, cols, rows})`
 //! - `still_disconnect({sessionId})`                 (aborts worker; tmux lives on)
 //! - `still_status({sessionId})`
@@ -13,20 +14,20 @@
 //! to the OS keyring under connectionKey(). They are NEVER returned to the
 //! renderer and never written anywhere else.
 //!
-//! Disconnect semantics: abort the worker task (drops TCP+channel). tmux
-//! keeps running server-side; reconnect uses the same tmux session name.
+//! Disconnect drops the SSH channel (remote tmux stays alive), or stops the
+//! app-owned local shell. Reconnect starts a fresh local process.
 
-use crate::core::{
-    LiveSession, SessionEvent, SessionStatus, SshConnectArgs, StillError,
-};
-use crate::diag;
+use crate::core::{LiveSession, SessionEvent, SessionStatus, SshConfig, SshConnectArgs, StillError};
 use crate::credential_store::{Entry, Error as CredentialError};
+use crate::diag;
 use crate::hostkeys;
 use crate::ssh_worker;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use tauri::{AppHandle, Emitter, State};
 use tokio::sync::mpsc;
+
+const LOCAL_PREFIX: &str = "local-pty:";
 
 pub struct AppState {
     pub sessions: crate::core::SessionMap,
@@ -143,6 +144,11 @@ async fn still_connect_inner(
     diag_local: String,
 ) -> Result<ConnectResult, StillError> {
     let cfg = args.validate()?;
+    if args.client_id.as_deref().is_some_and(|id| id.starts_with(LOCAL_PREFIX)) {
+        return Err(StillError::invalid(
+            "clientId", "This session ID is reserved for local terminals.",
+        ));
+    }
     // M5: host-key verification happens inside the worker handshake, BEFORE
     // any credential is used. No secret is sent until the endpoint is trusted.
     let key = args.connection_key(&cfg);
@@ -240,17 +246,79 @@ async fn still_connect_inner(
         }
     }
 
+    Ok(spawn_session(
+        app, &state, session_id, diag_local,
+        Worker::Ssh { config: cfg, password, private_key },
+    ).await)
+}
+
+enum Worker {
+    Ssh {
+        config: SshConfig,
+        password: Option<String>,
+        private_key: Option<String>,
+    },
+    Local(crate::local_pty::LocalOptions),
+}
+
+fn require_local_window(window: &tauri::WebviewWindow) -> Result<(), StillError> {
+    if cfg!(windows) && window.label() == "main" {
+        Ok(())
+    } else {
+        Err(StillError::friendly(
+            "local_unavailable", "Local terminals are available in the Windows desktop workspace.",
+        ))
+    }
+}
+
+#[tauri::command]
+pub async fn still_connect_local(
+    window: tauri::WebviewWindow,
+    app: AppHandle,
+    state: State<'_, AppState>,
+    args: crate::local_pty::LocalOptions,
+) -> Result<ConnectResult, StillError> {
+    require_local_window(&window)?;
+    let session_id = format!("{LOCAL_PREFIX}{}", uuid::Uuid::new_v4());
+    Ok(spawn_session(app, &state, session_id, String::new(), Worker::Local(args)).await)
+}
+
+#[tauri::command]
+pub async fn still_start_local(
+    window: tauri::WebviewWindow,
+    state: State<'_, AppState>,
+    args: IdArgs,
+) -> Result<(), StillError> {
+    require_local_window(&window)?;
+    let live = state.sessions.lock().await.get(&args.session_id).cloned()
+        .ok_or_else(|| StillError::friendly("no_session", "Unknown local terminal."))?;
+    let start = live.lock().await.start_tx.take()
+        .ok_or_else(|| StillError::friendly("local_start", "This local terminal cannot be started again."))?;
+    start.send(()).map_err(|_| StillError::friendly("local_start", "The local terminal closed before it started."))
+}
+
+async fn spawn_session(
+    app: AppHandle,
+    state: &AppState,
+    session_id: String,
+    diag_local: String,
+    worker: Worker,
+) -> ConnectResult {
     let (event_tx, mut event_rx) = mpsc::unbounded_channel::<SessionEvent>();
     let (input_tx, input_rx) = mpsc::unbounded_channel::<Vec<u8>>();
     let (resize_tx, resize_rx) = mpsc::unbounded_channel::<(u32, u32)>();
     let (shutdown_tx, shutdown_rx) = tokio::sync::oneshot::channel::<()>();
 
-    // Placeholder abort handle until the worker spawns.
-    let worker_holder: Arc<tokio::sync::Mutex<Option<tauri::async_runtime::JoinHandle<()>>>> =
-        Arc::new(tokio::sync::Mutex::new(None));
+    let (config, start_tx, start_rx) = match &worker {
+        Worker::Ssh { config, .. } => (Some(config.clone()), None, None),
+        Worker::Local(_) => {
+            let (tx, rx) = tokio::sync::oneshot::channel();
+            (None, Some(tx), Some(rx))
+        }
+    };
 
     let live = Arc::new(tokio::sync::Mutex::new(LiveSession {
-        config: cfg.clone(),
+        config,
         status: SessionStatus::Connecting,
         last_error: None,
         input_tx: input_tx.clone(),
@@ -258,6 +326,7 @@ async fn still_connect_inner(
         abort_handle: tauri::async_runtime::spawn(async {}),
         // Own the sender for the session lifetime: keeps shutdown pending.
         shutdown_tx: Some(shutdown_tx),
+        start_tx,
     }));
     // Replace placeholder with the real worker task.
     // DIAG-ONLY: log spawn + trace forwarded session events (type only).
@@ -265,8 +334,8 @@ async fn still_connect_inner(
     {
         let mut live_guard = live.lock().await;
         live_guard.abort_handle.abort(); // kill no-op placeholder
-        let ev = event_tx.clone();
-        let live_clone = live.clone();
+        let ev = event_tx;
+        let live_weak = Arc::downgrade(&live);
         let app_e = app.clone();
         let sid_e = session_id.clone();
         let sid_run = sid_e.clone();
@@ -336,7 +405,8 @@ async fn still_connect_inner(
                         }
                         SessionEvent::Status { status } => {
                             flush(&mut batch);
-                            live_clone.lock().await.status = status;
+                            let Some(live) = live_weak.upgrade() else { break };
+                            live.lock().await.status = status;
                             diag::record(
                                 "rust",
                                 "EVENT_EMITTED_STATUS",
@@ -354,7 +424,12 @@ async fn still_connect_inner(
                         }
                         SessionEvent::Error { error } => {
                             flush(&mut batch);
-                            live_clone.lock().await.last_error = Some(error.clone());
+                            let Some(live) = live_weak.upgrade() else { break };
+                            {
+                                let mut live = live.lock().await;
+                                if live.config.is_none() { live.status = SessionStatus::Error; }
+                                live.last_error = Some(error.clone());
+                            }
                             diag::record(
                                 "rust",
                                 "EVENT_EMITTED_ERROR",
@@ -388,27 +463,27 @@ async fn still_connect_inner(
                 flush(&mut batch);
                 diag::ok("rust", "FORWARD_LOOP_ENDED", &diag_local_e, &sid_e);
             };
-            let run = ssh_worker::run_session(
-                sid_run,
-                cfg,
-                password,
-                private_key,
-                ev,
-                input_rx,
-                resize_rx,
-                shutdown_rx,
-            );
+            let run = async move {
+                match worker {
+                    Worker::Ssh { config, password, private_key } => ssh_worker::run_session(
+                        sid_run, config, password, private_key, ev, input_rx, resize_rx, shutdown_rx,
+                    ).await,
+                    Worker::Local(options) => {
+                        if let Some(start) = start_rx {
+                            crate::local_pty::run_session(options, start, ev, input_rx, resize_rx, shutdown_rx).await;
+                        }
+                    }
+                }
+            };
             tokio::join!(forward, run);
         });
         live_guard.abort_handle = handle;
     }
     state.sessions.lock().await.insert(session_id.clone(), live);
-    drop(worker_holder);
-
-    Ok(ConnectResult {
+    ConnectResult {
         session_id,
         status: SessionStatus::Connecting,
-    })
+    }
 }
 
 #[tauri::command]
@@ -459,7 +534,12 @@ pub async fn still_refresh(
         let live = map.get(&args.session_id).ok_or_else(|| {
             StillError::friendly("no_session", "Unknown session. Connect first.")
         })?;
-        live.lock().await.config.tmux_session.clone()
+        let live = live.lock().await;
+        let Some(config) = &live.config else {
+            // The renderer keeps the local terminal parser mounted in memory.
+            return Ok(());
+        };
+        config.tmux_session.clone()
     };
     crate::ssh_worker::refresh_client(&args.session_id, &tmux_session)
         .await
@@ -496,6 +576,9 @@ pub struct UploadResult {
 /// server-side — the frontend decides that from this command's error.
 #[tauri::command]
 pub async fn still_upload_image(args: UploadArgs) -> Result<UploadResult, StillError> {
+    if args.session_id.starts_with(LOCAL_PREFIX) {
+        return Err(StillError::friendly("ssh_required", "Image upload requires an SSH terminal. Paste a local file path instead."));
+    }
     if args.session_id.trim().is_empty() {
         return Err(StillError::friendly("no_session", "Unknown session. Connect first."));
     }
@@ -614,16 +697,17 @@ pub async fn still_disconnect(
     diag::record("rust", "STILL_DISCONNECT_ENTERED", "", &sid, true, "", "", None);
     let live = state.sessions.lock().await.remove(&args.session_id);
     if let Some(live) = live {
-        crate::agent_git::evict_session(&args.session_id).await;
-        // Legitimate shutdown origin: signal the worker first so the pump
-        // takes the clean shutdown branch (channel EOF + disconnect),
-        // then abort as the backstop. Sender ownership is what keeps the
-        // receiver pending for the whole session lifetime until here.
+        // Signal the worker before removing its channels. For local terminals
+        // let the worker close ConPTY while the output pipe is still draining.
         let mut guard = live.lock().await;
         if let Some(tx) = guard.shutdown_tx.take() {
             let _ = tx.send(());
         }
-        guard.abort_handle.abort();
+        if guard.config.is_some() {
+            guard.abort_handle.abort();
+            drop(guard);
+            crate::agent_git::evict_session(&args.session_id).await;
+        }
         // tmux keeps running server-side: we only dropped OUR channel.
         diag::ok_elapsed("rust", "STILL_DISCONNECT_EXITED_OK", "", &sid, t0.elapsed().as_millis());
         Ok(())

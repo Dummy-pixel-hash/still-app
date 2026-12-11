@@ -117,6 +117,7 @@ function load(): StoreShape {
               ...plain,
               ...normalizeSessionAppearance(rest),
               transport: rest.transport === "local" ? "local" : "ssh",
+              localShell: rest.transport === "local" && (rest.localShell === "powershell" || rest.localShell === "cmd") ? rest.localShell : undefined,
             } as unknown as StoreShape["sessions"][number]
           })
         : [],
@@ -222,12 +223,13 @@ export interface SessionInput extends SessionDraft {
 export function validateDraft(d: SessionDraft): Record<string, string> {
   const errors: Record<string, string> = {}
   if (!d.name.trim()) errors.name = "Name is required"
+  if (!d.projectId) errors.projectId = "Project is required"
+  if (d.transport === "local") return errors
   if (!d.host.trim()) errors.host = "Host is required"
   const port = Number.parseInt(d.port, 10)
   if (!d.port.trim() || Number.isNaN(port) || port < 1 || port > 65535)
     errors.port = "Port must be 1–65535"
   if (!d.username.trim()) errors.username = "Username is required"
-  if (!d.projectId) errors.projectId = "Project is required"
   if (d.authMethod === "key" && !d.keyId) errors.keyId = "Choose a key"
   return errors
 }
@@ -237,6 +239,8 @@ export function createSession(input: SessionInput): Session {
   const now = Date.now()
   const session: Session = {
     id: newSessionId(),
+    transport: input.transport ?? "ssh",
+    localShell: input.transport === "local" ? input.localShell : undefined,
     name: input.name.trim(),
     host: input.host.trim(),
     port: Number.parseInt(input.port, 10) || 22,
