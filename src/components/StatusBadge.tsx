@@ -8,12 +8,12 @@ export type CardConn = ConnState | "never"
  * ring and idle a dash. The shapes use currentColor, so they survive
  * forced-colours mode.
  */
-const META: Record<CardConn, { label: string; tone: string; pulse: boolean }> = {
-  connected: { label: "Connected", tone: "text-[#7fc4a0]", pulse: false },
-  connecting: { label: "Connecting", tone: "text-[#d6d1cd]", pulse: true },
-  error: { label: "Error", tone: "text-[#ff8a8a]", pulse: false },
-  disconnected: { label: "Detached", tone: "text-[#a9a3ad]", pulse: false },
-  never: { label: "Idle", tone: "text-[#a9a4a0]", pulse: false },
+const META: Record<CardConn, { label: string; tone: string }> = {
+  connected: { label: "Connected", tone: "text-[#7fc4a0]" },
+  connecting: { label: "Connecting", tone: "text-[#d6d1cd]" },
+  error: { label: "Error", tone: "text-[#ff8a8a]" },
+  disconnected: { label: "Detached", tone: "text-[#a9a3ad]" },
+  never: { label: "Idle", tone: "text-[#a9a4a0]" },
 }
 
 function Shape({ conn }: { conn: CardConn }) {
@@ -68,9 +68,7 @@ export default function StatusBadge({
       aria-describedby={descriptionId}
       className={`inline-flex shrink-0 items-center gap-1.5 text-xs ${meta.tone}`}
     >
-      <span className={meta.pulse ? "animate-[breathe_2.4s_ease-in-out_infinite]" : ""}>
-        <Shape conn={conn} />
-      </span>
+      <Shape conn={conn} />
       <span className="text-dim">{meta.label}</span>
     </span>
   )

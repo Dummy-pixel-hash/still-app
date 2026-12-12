@@ -3084,7 +3084,7 @@ index 4f638948..0d0ffc50 100644
 @@ -265,8 +266,15 @@ export function startAppServices(): AppRouter {
    // Ahead of the history: the provider auth code must leave the address before anything reads it.
    startProviderAuthDelivery();
- 
+
 -  // Electron loads the app from a file-backed shell, so hash history avoids path resolution issues.
 -  const router = getRouter(isElectron ? createHashHistory() : createBrowserHistory());
 +  const embedded = import.meta.env.MODE === "still-panel";
@@ -3096,7 +3096,7 @@ index 4f638948..0d0ffc50 100644
 +        : createBrowserHistory(),
 +  );
 +  if (embedded) installStillPanelBindings(router);
- 
+
    if (isElectron) {
      syncDocumentElectronPlatformClasses(navigator.platform);
 diff --git a/apps/web/src/appearanceFonts.ts b/apps/web/src/appearanceFonts.ts
@@ -3105,19 +3105,19 @@ index 50a664fe..4f6598f8 100644
 +++ b/apps/web/src/appearanceFonts.ts
 @@ -11,11 +11,12 @@ import {
  } from "@t3tools/contracts";
- 
+
  export const DEFAULT_SANS_FONT_STACK =
 -  '-apple-system, BlinkMacSystemFont, "Inter Variable", "Segoe UI", system-ui, sans-serif';
 +  'Geist, -apple-system, BlinkMacSystemFont, "Inter Variable", "Segoe UI", system-ui, sans-serif';
- 
+
  // Some engines map `ui-monospace` to a proportional font, so prefer concrete names.
 -export const DEFAULT_CODE_FONT_STACK =
 +const PLATFORM_CODE_FONT_STACK =
    '"SF Mono", "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace';
 +export const DEFAULT_CODE_FONT_STACK = `"Geist Mono", ${PLATFORM_CODE_FONT_STACK}`;
- 
+
  export const TYPOGRAPHY_ADVANCED_STORAGE_KEY = "t3code:typography-advanced";
- 
+
 @@ -284,7 +285,7 @@ export function displayFontFamily(family: string): string {
      .trim()
      .toLowerCase();
@@ -3126,7 +3126,7 @@ index 50a664fe..4f6598f8 100644
 +  if (label === "sf mono") return PLATFORM_CODE_FONT_STACK;
    return cssFontFamilies(family) ?? "";
  }
- 
+
 diff --git a/apps/web/src/branding.ts b/apps/web/src/branding.ts
 index bf5b76f0..4b769281 100644
 --- a/apps/web/src/branding.ts
@@ -3184,19 +3184,109 @@ index 4f08b517..8e387a92 100644
              </Sidebar>
            </>
          ) : null}
+diff --git a/apps/web/src/components/ChatView.tsx b/apps/web/src/components/ChatView.tsx
+index 41cdf5e6..bb98c4b8 100644
+--- a/apps/web/src/components/ChatView.tsx
++++ b/apps/web/src/components/ChatView.tsx
+@@ -3893,7 +3893,12 @@ export default function ChatView(props: ChatViewProps) {
+             />
+             <div
+               {...conversationArea}
+-              className="relative flex min-h-0 flex-1 flex-col bg-background"
++              className={cn(
++                "relative flex min-h-0 flex-1 flex-col bg-background",
++                import.meta.env.MODE === "still-panel" &&
++                  !embedded &&
++                  (isDraftHeroState ? "still-welcome" : "still-conversation"),
++              )}
+             >
+               <WorkspaceMutationIdContext value={workspaceMutationId}>
+                 <ThreadTimeline
 diff --git a/apps/web/src/components/HostedEmptyState.tsx b/apps/web/src/components/HostedEmptyState.tsx
-index 3c4f2a30..f7c8c916 100644
+index 3c4f2a30..1eca0172 100644
 --- a/apps/web/src/components/HostedEmptyState.tsx
 +++ b/apps/web/src/components/HostedEmptyState.tsx
-@@ -51,7 +51,7 @@ export function HostedEmptyState() {
+@@ -11,6 +11,7 @@ import { isElectron } from "../env";
+ import { isLocalEnvironmentDisabled } from "../localEnvironment";
+ import { useRelayEnvironmentDiscovery } from "../state/environments";
+ import { InstallT3Commands } from "./InstallT3Commands";
++import { hasStillLocal, StillLocalButton } from "./StillLocal";
+ import { retryClerkLoad, useClerkLoadFailed } from "./clerk/clerkLoadFailure";
+ import { useT3ConnectAuthPrompt } from "./clerk/useT3ConnectAuthPrompt";
+ import { CloudEnvironmentConnectRows } from "./cloud/CloudEnvironmentConnectList";
+@@ -26,16 +27,21 @@ export function HostedEmptyState() {
+
+   return (
+     <SidebarInset className="h-dvh min-h-0 overflow-hidden overscroll-y-none">
+-      <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-x-hidden bg-background">
+-        <WorkspacePageHeader electron={isElectron} className="border-b border-border">
+-          <div className="flex items-center gap-2">
+-            <span className="text-sm font-medium text-foreground md:text-muted-foreground/60">
+-              {APP_DISPLAY_NAME}
+-            </span>
+-          </div>
+-        </WorkspacePageHeader>
++      <div className="still-welcome flex min-h-0 min-w-0 flex-1 flex-col overflow-x-hidden bg-background">
++        {import.meta.env.MODE !== "still-panel" ? (
++          <WorkspacePageHeader electron={isElectron} className="border-b border-border">
++            <div className="flex items-center gap-2">
++              <span className="text-sm font-medium text-foreground md:text-muted-foreground/60">
++                {APP_DISPLAY_NAME}
++              </span>
++            </div>
++          </WorkspacePageHeader>
++        ) : null}
+
+-        <Empty className="flex-1">
++        <Empty
++          className="flex-1"
++          size={import.meta.env.MODE === "still-panel" ? "still" : "default"}
++        >
+           <EmptyHeader>
+             <EmptyTitle>
+               {localEnvironmentOff ? <T>This computer is off</T> : <T>No computer connected</T>}
+@@ -43,7 +49,7 @@ export function HostedEmptyState() {
+             <EmptyDescription>
+               {localEnvironmentOff ? (
+                 <T>Turn it back on, or connect a different computer.</T>
+-              ) : cloudEnabled ? (
++              ) : cloudEnabled || hasStillLocal ? (
+                 <T>Your agents run on your computer.</T>
+               ) : (
+                 <T>Your agents run on your computer. Start T3 Code there first.</T>
+@@ -51,7 +57,14 @@ export function HostedEmptyState() {
              </EmptyDescription>
            </EmptyHeader>
            <EmptyContent>
 -            {localEnvironmentOff ? (
-+            {localEnvironmentOff || import.meta.env.MODE === "still-panel" ? (
++            {hasStillLocal ? (
++              <div className="flex flex-wrap justify-center gap-3">
++                <StillLocalButton />
++                <Button render={<Link to="/settings/connections" />} variant="outline">
++                  <T>Open Environments</T>
++                </Button>
++              </div>
++            ) : localEnvironmentOff || import.meta.env.MODE === "still-panel" ? (
                <Button render={<Link to="/settings/connections" />} size="sm">
                  <T>Open Environments</T>
                </Button>
+diff --git a/apps/web/src/components/NoProjectsHero.tsx b/apps/web/src/components/NoProjectsHero.tsx
+index 3caafef6..9d752ecb 100644
+--- a/apps/web/src/components/NoProjectsHero.tsx
++++ b/apps/web/src/components/NoProjectsHero.tsx
+@@ -24,10 +24,10 @@ export function NoProjectsHero() {
+       role="main"
+       className="h-dvh min-h-0 overflow-hidden overscroll-y-none"
+     >
+-      <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-x-hidden bg-background">
++      <div className="still-welcome flex min-h-0 min-w-0 flex-1 flex-col overflow-x-hidden bg-background">
+         {/* The desktop window only moves where CSS opts in, so keep a titlebar strip. */}
+         {isElectron ? <WorkspacePageHeader electron /> : null}
+-        <Empty size="hero" className="flex-1">
++        <Empty size={import.meta.env.MODE === "still-panel" ? "still" : "hero"} className="flex-1">
+           <div className="w-full max-w-lg px-8 py-12">
+             <EmptyHeader className="max-w-none">
+               <EmptyTitle>
 diff --git a/apps/web/src/components/Sidebar.browser.test.tsx b/apps/web/src/components/Sidebar.browser.test.tsx
 index 0db0663a..4ee51289 100644
 --- a/apps/web/src/components/Sidebar.browser.test.tsx
@@ -3241,10 +3331,18 @@ index 0db0663a..4ee51289 100644
          const walker = document.createTreeWalker(card, NodeFilter.SHOW_TEXT);
          let working: Node | null = null;
 diff --git a/apps/web/src/components/Sidebar.tsx b/apps/web/src/components/Sidebar.tsx
-index 09bdd108..a0cbd3c3 100644
+index 09bdd108..a5f56452 100644
 --- a/apps/web/src/components/Sidebar.tsx
 +++ b/apps/web/src/components/Sidebar.tsx
-@@ -270,7 +270,7 @@ import { SidebarContent, SidebarGroup, useSidebarMobile } from "./ui/sidebar";
+@@ -244,6 +244,7 @@ import {
+ import { ProjectFavicon } from "./ProjectFavicon";
+ import { deriveProviderEntriesByEnvironment } from "../providerInstances";
+ import { useStableCallback } from "../hooks/useStableCallback";
++import { registerStillNewThread } from "../lib/stillPanel";
+ import {
+   resolveSidebarRouteReveal,
+   type SidebarRouteReveal,
+@@ -270,7 +271,7 @@ import { SidebarContent, SidebarGroup, useSidebarMobile } from "./ui/sidebar";
  import { SidebarChromeFooter, SidebarChromeHeader } from "./sidebar/SidebarChrome";
  import { isSidebarUtilityPage } from "./sidebar/mainAppLocation";
  import { onNavigationBlocked } from "../lib/navigationBlockers";
@@ -3253,7 +3351,7 @@ index 09bdd108..a0cbd3c3 100644
  import { TooltipScrollDismissArea } from "./ui/tooltip";
  import {
    composerDraftHasUserContent,
-@@ -1231,6 +1231,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -1231,6 +1232,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
      setDepartingThreadKey((current) => (current === threadKey ? null : current));
    const showProjectEnvironments = projectGroupsSpanEnvironments(projectGroups);
    const rowLayout = resolveSidebarRowLayout(storedRowLayout);
@@ -3261,7 +3359,7 @@ index 09bdd108..a0cbd3c3 100644
    // Pinning from a row keeps rows in place while the menu is open.
    const projectScopeItems = useOrderWhileOpen(
      lookupProjectScopeItems,
-@@ -2200,7 +2201,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -2200,7 +2202,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
    // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- records moved rows and updates list motion after each layout-affecting commit
    useLayoutEffect(() => {
      shiftGuardRef.current?.update();
@@ -3270,7 +3368,28 @@ index 09bdd108..a0cbd3c3 100644
      const shelvesUnchanged = previousShelfExpansionKeyRef.current === shelfExpansionKey;
      previousShelfExpansionKeyRef.current = shelfExpansionKey;
      listMotionRef.current?.update(listMotionPass.animate && shelvesUnchanged);
-@@ -3303,7 +3304,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -3245,6 +3247,20 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+     openCommandPalette({ open: "new-thread-in" });
+   };
+
++  const startFromHost = useStableCallback(() => {
++    if (environmentLabelById.size === 0) {
++      void router.navigate({ to: "/settings/connections" });
++    } else if (projects.length === 0) {
++      openAddProjectCommandPalette();
++    } else {
++      handleNewThreadClick();
++    }
++  });
++  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the native title bar shares the sidebar's scoped new-thread action
++  useEffect(() => {
++    if (import.meta.env.MODE === "still-panel") return registerStillNewThread(startFromHost);
++  }, [startFromHost]);
++
+   const newThreadShortcutLabel =
+     shortcutLabelForCommand(keybindings, "chat.new") ??
+     (shouldCreateNewThreadInCurrentProject(false, scopeGroups.length, projectGroups.length)
+@@ -3303,7 +3319,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                  >
                    <ComboboxTrigger
                      render={
@@ -3280,7 +3399,7 @@ index 09bdd108..a0cbd3c3 100644
                          label={
                            scopedProjectGroups.length > 0
                              ? gt`Projects: ${{
-@@ -3349,6 +3351,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -3349,6 +3366,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                      ) : (
                        <FolderIcon className="size-4" />
                      )}
@@ -3295,7 +3414,7 @@ index 09bdd108..a0cbd3c3 100644
                    </ComboboxTrigger>
                    {/* Refocusing the trigger after a pointer close shows its focus ring and opens its tooltip. */}
                    <ComboboxPopup
-@@ -3719,6 +3729,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -3719,6 +3744,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                            thread={thread}
                            variant={rowVariant}
                            layout={rowLayout}
@@ -3303,7 +3422,7 @@ index 09bdd108..a0cbd3c3 100644
                            navigationParent={
                              folderRow ??
                              (section === "working" || section === "snoozed" || section === "settled"
-@@ -3924,7 +3935,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -3924,7 +3950,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                              <SidebarSectionHeader
                                key="working-shelf-header"
                                marker="working-header"
@@ -3311,7 +3430,7 @@ index 09bdd108..a0cbd3c3 100644
                                label={gt({ context: "sidebar section" })`Working`}
                                count={workingThreads.length}
                                toggle={{
-@@ -3939,7 +3949,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -3939,7 +3964,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                              <SidebarSectionHeader
                                key="snoozed-shelf-header"
                                marker="snoozed-header"
@@ -3319,7 +3438,7 @@ index 09bdd108..a0cbd3c3 100644
                                label={gt({ context: "sidebar section" })`Snoozed`}
                                count={snoozedThreads.length}
                                toggle={{
-@@ -3954,9 +3963,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
+@@ -3954,9 +3978,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                              <SidebarSectionHeader
                                key="settled-shelf-header"
                                marker="settled-header"
@@ -3329,6 +3448,133 @@ index 09bdd108..a0cbd3c3 100644
                                label={gt({ context: "sidebar section" })`Settled`}
                                count={settledCount}
                                dragging={from !== null}
+diff --git a/apps/web/src/components/StillLocal.tsx b/apps/web/src/components/StillLocal.tsx
+new file mode 100644
+index 00000000..2de77dac
+--- /dev/null
++++ b/apps/web/src/components/StillLocal.tsx
+@@ -0,0 +1,121 @@
++import { EnvironmentId } from "@t3tools/contracts";
++import * as Schema from "effect/Schema";
++import { useGT } from "gt-react";
++import { MonitorIcon } from "lucide-react";
++import { useEffect, useEffectEvent, useRef, useState } from "react";
++
++import { environmentCatalog } from "../connection/catalog";
++import { connectPairing } from "../connection/onboarding";
++import { useLocalStorage } from "../hooks/useLocalStorage";
++import { useEnvironments } from "../state/environments";
++import { useAtomCommand } from "../state/use-atom-command";
++import { Button } from "./ui/button";
++import { toastManager } from "./ui/toast";
++
++export const hasStillLocal =
++  import.meta.env.MODE === "still-panel" &&
++  window.parent !== window &&
++  new URLSearchParams(location.search).get("local") === "1";
++
++const savedId = Schema.NullOr(EnvironmentId);
++function useLocalId() {
++  return useLocalStorage("still-panel:local-environment", null, savedId);
++}
++
++function requestHost(pair: boolean): Promise<string | null> {
++  return new Promise((resolve, reject) => {
++    const { port1, port2 } = new MessageChannel();
++    const timer = window.setTimeout(() => {
++      port1.close();
++      reject(new Error("timeout"));
++    }, 45000);
++    port1.onmessage = ({ data }) => {
++      clearTimeout(timer);
++      port1.close();
++      if (!data?.ok) return reject(new Error("start"));
++      if (!pair) return resolve(null);
++      if (
++        typeof data.link !== "string" ||
++        !/^http:\/\/127\.0\.0\.1:\d+\/pair#token=[^?#&\s]+$/.test(data.link)
++      ) {
++        return reject(new Error("pair"));
++      }
++      resolve(data.link);
++    };
++    window.parent.postMessage(pair ? "still-agents:pair-local" : "still-agents:resume-local", "*", [
++      port2,
++    ]);
++  });
++}
++
++/** Restart only a previously paired, enabled host. T3 owns saved credentials and retries. */
++export function StillLocalResume() {
++  const [id] = useLocalId();
++  const [initialId] = useState(id);
++  const { isReady, environments } = useEnvironments();
++  const enabled =
++    isReady && environments.some((env) => env.environmentId === id && env.entry.enabled);
++  const started = useRef(false);
++  const retry = useAtomCommand(environmentCatalog.retryNow);
++  const gt = useGT();
++  const resume = useEffectEvent(async (target: EnvironmentId) => {
++    try {
++      await requestHost(false);
++      await retry(target);
++    } catch {
++      toastManager.add({ type: "error", title: gt`Could not connect to this device` });
++    }
++  });
++  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the native process is external to the panel and stays alive between panel visits
++  useEffect(() => {
++    if (enabled && id && id === initialId && !started.current) {
++      started.current = true;
++      void resume(id);
++    }
++  }, [enabled, id, initialId]);
++  return null;
++}
++
++export function StillLocalButton({ onConnected }: { onConnected?: () => void }) {
++  const gt = useGT();
++  const [id, setId] = useLocalId();
++  const { environments } = useEnvironments();
++  const [pending, setPending] = useState(false);
++  const [failed, setFailed] = useState(false);
++  const pair = useAtomCommand(connectPairing, { reportFailure: false });
++  const local = environments.find((env) => env.environmentId === id);
++  const connected = local?.connection.phase === "connected";
++  const connect = async () => {
++    setPending(true);
++    setFailed(false);
++    const pairingUrl = await requestHost(true).catch(() => null);
++    const result = pairingUrl
++      ? await pair({
++          pairingUrl,
++          ...(local ? { expectedEnvironmentId: local.environmentId } : {}),
++        })
++      : null;
++    setPending(false);
++    if (result?._tag !== "Success") {
++      setFailed(true);
++      return;
++    }
++    setId(result.value);
++    onConnected?.();
++  };
++  return (
++    <div className="flex flex-col items-center gap-2">
++      <Button disabled={pending || connected} onClick={() => void connect()}>
++        <MonitorIcon />
++        {pending ? gt`Connecting…` : gt`This machine`}
++        {connected ? <span>{gt`Connected`}</span> : null}
++      </Button>
++      {failed ? (
++        <p
++          role="alert"
++          className="text-destructive text-sm"
++        >{gt`Could not connect to this device`}</p>
++      ) : null}
++    </div>
++  );
++}
 diff --git a/apps/web/src/components/StillMark.tsx b/apps/web/src/components/StillMark.tsx
 new file mode 100644
 index 00000000..3b6bd03a
@@ -3442,6 +3688,66 @@ index fe6e6342..6468bbe3 100644
          </ComposerBanner.Icon>
          <ComposerBanner.Content className="items-baseline whitespace-nowrap">
            <NoticeText
+diff --git a/apps/web/src/components/chat/ComposerSurface.tsx b/apps/web/src/components/chat/ComposerSurface.tsx
+index 6a07e240..5a0fb442 100644
+--- a/apps/web/src/components/chat/ComposerSurface.tsx
++++ b/apps/web/src/components/chat/ComposerSurface.tsx
+@@ -14,7 +14,7 @@ function Shell({
+       className={cn(
+         "@container/composer-surface group/composer-surface relative isolate mx-auto w-full max-w-(--chat-content-max-width)",
+         "[--chat-composer-drawer-inset:1.375rem] [--chat-composer-glass-surface:var(--card)] [--chat-composer-outline:rgb(0_0_0/8%)] [--chat-composer-contrast-outline:color-mix(in_srgb,var(--chat-composer-outline),var(--foreground)_var(--appearance-contrast-border-boost))]",
+-        "dark:[--chat-composer-glass-surface:var(--surface-raised)] dark:[--chat-composer-highlight:rgb(255_255_255/3%)] dark:[--chat-composer-outline:color-mix(in_srgb,var(--color-white)_5%,transparent)]",
++        "dark:[--chat-composer-glass-surface:var(--surface-raised)] dark:[--chat-composer-highlight:rgb(255_255_255/3%)] dark:[--chat-composer-outline:var(--still-composer-border,color-mix(in_srgb,var(--color-white)_5%,transparent))]",
+         "[html[data-theme-id]_&]:[--chat-composer-glass-surface:var(--app-theme-surface-raised)] [html[data-theme-id]_&]:[--chat-composer-outline:var(--app-theme-toolbar-border)]",
+         "dark:[html[data-theme-id]:not([data-theme-id=t3-chat])_&]:[--chat-composer-highlight:color-mix(in_srgb,var(--app-theme-input)_12%,transparent)] dark:[html[data-theme-id]:not([data-theme-id=t3-chat])_&]:[--chat-composer-outline:color-mix(in_srgb,var(--app-theme-input)_30%,var(--background))]",
+         "dark:[html[data-theme-id=t3-chat]_&]:[--chat-composer-highlight:color-mix(in_srgb,#432d48_12%,transparent)] dark:[html[data-theme-id=t3-chat]_&]:[--chat-composer-outline:#241e28]",
+@@ -69,6 +69,7 @@ function ContextStrip({ className, ...props }: ComponentProps<"div">) {
+       data-slot="composer-context-strip"
+       className={cn(
+         "group/composer-context surface-glass relative flex w-full items-center gap-2 overflow-x-clip px-2 pt-2 text-muted-foreground",
++        "[html[data-still-panel]_&]:rounded-b-xl",
+         className,
+       )}
+       {...props}
+diff --git a/apps/web/src/components/chat/DraftHeroHeadline.tsx b/apps/web/src/components/chat/DraftHeroHeadline.tsx
+index 3664eeaf..9f518049 100644
+--- a/apps/web/src/components/chat/DraftHeroHeadline.tsx
++++ b/apps/web/src/components/chat/DraftHeroHeadline.tsx
+@@ -366,7 +366,7 @@ export function DraftHeroHeadline({
+           {projectSelector}
+         </DraftHeroProjectHeading>
+       ) : (
+-        <h1 className="w-full text-center font-normal text-2xl text-foreground tracking-tight sm:text-3xl">
++        <h1 className="w-full text-center font-normal text-2xl text-foreground tracking-tight sm:text-3xl [html[data-still-panel]_&]:font-[Still_Serif,Georgia,serif] [html[data-still-panel]_&]:text-[clamp(2rem,4.4vw,3.75rem)] [html[data-still-panel]_&]:leading-tight">
+           {isScratchDraft ? (
+             <T>What should we work on?</T>
+           ) : canChooseProject ? (
+diff --git a/apps/web/src/components/chat/DraftHeroProjectHeading.tsx b/apps/web/src/components/chat/DraftHeroProjectHeading.tsx
+index 4b71e41c..c27e4116 100644
+--- a/apps/web/src/components/chat/DraftHeroProjectHeading.tsx
++++ b/apps/web/src/components/chat/DraftHeroProjectHeading.tsx
+@@ -41,7 +41,11 @@ export function DraftHeroProjectHeading({
+   }, []);
+
+   return (
+-    <div ref={containerRef} className="group/draft-hero relative w-full" data-inline={fitsInline}>
++    <div
++      ref={containerRef}
++      className="group/draft-hero relative w-full"
++      data-inline={import.meta.env.MODE !== "still-panel" && fitsInline}
++    >
+       <span
+         aria-hidden="true"
+         className="pointer-events-none invisible absolute inset-x-0 top-0 h-0 overflow-hidden"
+@@ -59,7 +63,7 @@ export function DraftHeroProjectHeading({
+       </span>
+       <h1 className="flex w-full flex-col items-center justify-center gap-2 text-center font-normal text-2xl text-foreground tracking-tight sm:text-3xl lg:group-data-[inline=true]/draft-hero:flex-row">
+         <span className="max-w-full lg:group-data-[inline=true]/draft-hero:shrink-0 [@media(max-height:28rem)]:sr-only">
+-          <span className="lg:group-data-[inline=true]/draft-hero:hidden">
++          <span className="lg:group-data-[inline=true]/draft-hero:hidden [html[data-still-panel]_&]:font-[Still_Serif,Georgia,serif] [html[data-still-panel]_&]:text-[clamp(2rem,4.4vw,3.75rem)] [html[data-still-panel]_&]:leading-tight">
+             {gt`What should we build?`}
+           </span>
+           <span className="hidden lg:group-data-[inline=true]/draft-hero:inline">{buildIn}</span>
 diff --git a/apps/web/src/components/chat/TimelineToolActivityIcon.tsx b/apps/web/src/components/chat/TimelineToolActivityIcon.tsx
 index 2e9977a1..58197af5 100644
 --- a/apps/web/src/components/chat/TimelineToolActivityIcon.tsx
@@ -3474,9 +3780,9 @@ index 34161e18..ba05d38d 100644
  import { Button, InlineButton } from "../ui/button";
 -import { T3Wordmark } from "../T3Wordmark";
 +import { StillMark } from "../StillMark";
- 
+
  export type { HandoffTimelineRun } from "@t3tools/client-runtime/handoff";
- 
+
 @@ -157,7 +157,7 @@ export function V2LifecycleRow(props: {
      return (
        <WorkLogRow
@@ -3549,6 +3855,67 @@ index 7b36c66a..439de0ef 100644
                folders you worked in, and their git remotes.
              </T>
            </span>
+diff --git a/apps/web/src/components/settings/AddEnvironmentDialog.tsx b/apps/web/src/components/settings/AddEnvironmentDialog.tsx
+index bea5a1b5..bfc49af6 100644
+--- a/apps/web/src/components/settings/AddEnvironmentDialog.tsx
++++ b/apps/web/src/components/settings/AddEnvironmentDialog.tsx
+@@ -68,6 +68,7 @@ import {
+   formatDesktopSshConnectionError,
+ } from "./ConnectionsSettings.logic";
+ import { SharedTooltipTrigger } from "../ui/shared-tooltip";
++import { hasStillLocal, StillLocalButton } from "../StillLocal";
+
+ const SSH_PROTOCOL_NAME = "SSH";
+ const EMPTY_DISCOVERED_SSH_HOSTS: ReadonlyArray<DesktopDiscoveredSshHost> = [];
+@@ -122,7 +123,8 @@ export function AddEnvironmentDialog({
+     }
+     return keys;
+   })();
+-  const [savedBackendMode, setSavedBackendMode] = useState<"remote" | "ssh">("remote");
++  const [savedBackendMode, setSavedBackendMode] = useState<"remote" | "ssh" | "local">("remote");
++  const showLocal = hasStillLocal && !routeTarget && !prefill;
+   const [savedBackendHost, setSavedBackendHost] = useState(prefill?.host ?? "");
+   const [savedBackendPairingCode, setSavedBackendPairingCode] = useState("");
+   const [savedBackendSshHost, setSavedBackendSshHost] = useState("");
+@@ -380,7 +382,7 @@ export function AddEnvironmentDialog({
+     setSavedBackendHost(value);
+   };
+   const renderConnectionModeCard = (input: {
+-    readonly mode: "remote" | "ssh";
++    readonly mode: "remote" | "ssh" | "local";
+     readonly title: string;
+     readonly description: string;
+     readonly icon?: ReactNode;
+@@ -697,6 +699,14 @@ export function AddEnvironmentDialog({
+         <DialogPanel>
+           <div className="space-y-4">
+             <div className="grid gap-3 sm:grid-cols-2">
++              {showLocal
++                ? renderConnectionModeCard({
++                    mode: "local",
++                    title: gt`Local environment`,
++                    description: gt`Your agents run on your computer.`,
++                    icon: <TerminalIcon aria-hidden className="size-4" />,
++                  })
++                : null}
+               {renderConnectionModeCard({
+                 mode: "remote",
+                 title: gt`Remote link`,
+@@ -713,7 +723,13 @@ export function AddEnvironmentDialog({
+                 : null}
+             </div>
+             <AnimatedHeight>
+-              {savedBackendMode === "ssh" ? renderSshFields() : renderRemoteModeBody()}
++              {showLocal && savedBackendMode === "local" ? (
++                <StillLocalButton onConnected={() => handleOpenChange(false)} />
++              ) : savedBackendMode === "ssh" ? (
++                renderSshFields()
++              ) : (
++                renderRemoteModeBody()
++              )}
+             </AnimatedHeight>
+           </div>
+         </DialogPanel>
 diff --git a/apps/web/src/components/settings/SettingsPanels.tsx b/apps/web/src/components/settings/SettingsPanels.tsx
 index 1adb27a6..de4ce3c2 100644
 --- a/apps/web/src/components/settings/SettingsPanels.tsx
@@ -3559,7 +3926,7 @@ index 1adb27a6..de4ce3c2 100644
        : (getDesktopUpdateDisabledReason(updateState, updatesDenial, messages) ??
 -        gt`Current version of the application.`);
 +        gt`Unofficial Still Agents preview based on T3 Code. Not affiliated with T3 Tools, Inc.`);
- 
+
    return (
      <>
 @@ -2526,7 +2526,7 @@ export function AboutSettingsPanel() {
@@ -3603,7 +3970,7 @@ index dfad78a7..24b2e6a8 100644
 +    messageAction: getStandardThemeColors("dark").messageAction,
    },
  };
- 
+
  export const STANDARD_THEME_CARDS: ReadonlyArray<ThemeCardDefinition> = [
    {
      id: "default",
@@ -3613,7 +3980,7 @@ index dfad78a7..24b2e6a8 100644
        mode,
        colors: STANDARD_THEME_PREVIEW_COLORS[mode],
 diff --git a/apps/web/src/components/sidebar/SidebarChrome.tsx b/apps/web/src/components/sidebar/SidebarChrome.tsx
-index ca707fcc..93716fc1 100644
+index ca707fcc..e38e1f54 100644
 --- a/apps/web/src/components/sidebar/SidebarChrome.tsx
 +++ b/apps/web/src/components/sidebar/SidebarChrome.tsx
 @@ -1,22 +1,13 @@
@@ -3624,7 +3991,7 @@ index ca707fcc..93716fc1 100644
 +import { useGT } from "gt-react";
  import { memo } from "react";
  import { Link, useLocation, useNavigate } from "@tanstack/react-router";
- 
+
 -import { useAtomValue } from "@effect/atom-react";
  import { useEnvironmentIdentificationMode } from "../../hooks/useSettings";
  import { useHiddenNavigationEntries } from "../../hooks/useHiddenNavigationEntries";
@@ -3664,22 +4031,24 @@ index ca707fcc..93716fc1 100644
 -import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
  import { observeResize } from "~/lib/observeResize";
  import { SharedTooltipTrigger } from "../ui/shared-tooltip";
- 
-@@ -77,33 +66,28 @@ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
+
+@@ -77,33 +66,30 @@ export const SidebarChromeHeader = memo(function SidebarChromeHeader({
            aria-label={gt`Toggle main sidebar`}
          />
        </div>
 -      <div className="relative z-10 flex h-8 min-w-0 flex-1 flex-wrap content-start items-center gap-x-2 overflow-hidden py-0.5">
 -        <div className="flex shrink-0 items-center gap-1">
-+      <div className="relative z-10 flex h-8 min-w-0 flex-1 items-center gap-2 py-0.5">
-+        <div className="flex min-w-0 items-center gap-2">
-           <SidebarBrand onBackdrop={backdropVariant !== null} />
+-          <SidebarBrand onBackdrop={backdropVariant !== null} />
 -          {isElectron ? (
 -            <div className="hidden items-center md:flex">
 -              <HistoryNavigationButton direction="back" onBackdrop={backdropVariant !== null} />
 -              <HistoryNavigationButton direction="forward" onBackdrop={backdropVariant !== null} />
 -            </div>
--          ) : null}
++      <div className="relative z-10 flex h-8 min-w-0 flex-1 items-center gap-2 py-0.5">
++        <div className="flex min-w-0 items-center gap-2">
++          {import.meta.env.MODE !== "still-panel" ? (
++            <SidebarBrand onBackdrop={backdropVariant !== null} />
+           ) : null}
 -        </div>
 -        {pillLabel ? (
 -          <div className="ml-1 flex h-7 items-center">
@@ -3701,7 +4070,7 @@ index ca707fcc..93716fc1 100644
      </div>
    );
  });
- 
+
  export function SidebarBrandWidthProbe({
 -  isElectron,
    onWidthChange,
@@ -3710,7 +4079,7 @@ index ca707fcc..93716fc1 100644
    onWidthChange: (width: number) => void;
  }) {
    const observeWidth = (probe: HTMLDivElement) => {
-@@ -118,114 +102,27 @@ export function SidebarBrandWidthProbe({
+@@ -118,114 +104,27 @@ export function SidebarBrandWidthProbe({
        className="pointer-events-none invisible fixed top-0 left-0 flex w-max border-r border-transparent pr-3"
        ref={observeWidth}
      >
@@ -3723,7 +4092,7 @@ index ca707fcc..93716fc1 100644
      </div>
    );
  }
- 
+
 -function HistoryNavigationButton({
 -  direction,
 -  onBackdrop,
@@ -3784,7 +4153,7 @@ index ca707fcc..93716fc1 100644
      </Link>
    );
  }
- 
+
 -function SidebarBrandMark({ onBackdrop }: { onBackdrop: boolean }) {
 -  return (
 -    <span className="inline-flex min-w-0 items-baseline gap-1 text-sm font-medium tracking-tight">
@@ -3828,9 +4197,9 @@ index ca707fcc..93716fc1 100644
  const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
    const navigate = useNavigate();
    const navigateToMainApp = useNavigateToMainApp();
-@@ -271,60 +168,71 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
+@@ -271,60 +170,71 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
    };
- 
+
    return (
 -    <SidebarMenu className="flex-row items-center">
 -      {isOnUtilityPage ? (
@@ -3927,7 +4296,7 @@ index ca707fcc..93716fc1 100644
      </SidebarMenu>
    );
  });
- 
+
  export const SidebarChromeFooter = memo(function SidebarChromeFooter() {
    return (
 -    <SidebarFooter>
@@ -3955,7 +4324,7 @@ index 7653d1d4..031514fe 100644
    type KeyboardEvent as ReactKeyboardEvent,
 @@ -60,9 +60,36 @@ export function SidebarThreadHeader({
      : gt`New thread`;
- 
+
    return (
 -    <div className="flex items-center gap-1">
 -      <div className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-sm font-medium text-sidebar-muted-foreground hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-within:bg-sidebar-row-hover focus-within:text-sidebar-foreground focus-within:ring-1 focus-within:ring-inset focus-within:ring-ring/70">
@@ -4033,7 +4402,7 @@ index 7653d1d4..031514fe 100644
      </div>
    );
  }
- 
+
 -export function SidebarHeaderIconButton({
 +export function SidebarHeaderButton({
    label,
@@ -4167,13 +4536,13 @@ index 1d805e9d..9574662f 100644
  import { primaryServerKeybindingsAtom } from "../../state/server";
  import { InlineButton } from "../ui/button";
 -import { SidebarMenuItem } from "../ui/sidebar";
- 
+
  const SHORT_SUMMARY = {
    Settled: ({ count }: { count: number }) =>
 @@ -56,12 +55,11 @@ const SHORT_SUMMARY = {
      )}`,
  };
- 
+
 -/** Fills the free space in the sidebar footer's utility row, so it never moves or covers the list. */
  export function SidebarThreadUndoNotice() {
    const notice = useThreadUndoNotice((state) => state.notice);
@@ -4182,11 +4551,11 @@ index 1d805e9d..9574662f 100644
 -  // Short enough to fit beside the utility icons; screen readers hear the full summary.
 +  // Screen readers hear the full summary through the thread announcement.
    const summary = notice ? m(SHORT_SUMMARY[notice.action]({ count: notice.count })) : null;
- 
+
    // Keeps the last text on screen while it fades out, then unmounts on transitionend.
 @@ -71,11 +69,7 @@ export function SidebarThreadUndoNotice() {
    if (!text) return null;
- 
+
    return (
 -    <SidebarMenuItem
 -      className="@container flex min-w-0 flex-1"
@@ -4211,7 +4580,7 @@ index 2c410b6a..452fde5b 100644
 +++ b/apps/web/src/components/sidebar/SidebarUpdatePill.tsx
 @@ -439,7 +439,12 @@ function SidebarUpdateControl() {
    );
- 
+
    let control: ReactNode = null;
 -  if (isElectron || runsEverything || isRunningEverything) {
 +  // Idle checks live in Settings → About; update actions and failures still belong in the footer.
@@ -4249,20 +4618,33 @@ index 2c410b6a..452fde5b 100644
 +          {isDownloading || showCheckIcon ? statusIcon : <T>Updates</T>}
          </button>
        );
- 
+
        control = (
 -        <SidebarMenuItem className="ml-auto shrink-0">
 +        <SidebarMenuItem className="shrink-0">
            <Popover
              handle={releaseNotesPopoverHandle}
              open={releaseNotesOpen && showReleaseNotesPopover}
+diff --git a/apps/web/src/components/ui/empty.tsx b/apps/web/src/components/ui/empty.tsx
+index eeb98294..832fc920 100644
+--- a/apps/web/src/components/ui/empty.tsx
++++ b/apps/web/src/components/ui/empty.tsx
+@@ -6,6 +6,8 @@ const emptySizeClassName = {
+   compact:
+     "min-h-64 gap-4 p-6 md:p-10 [&_[data-slot=empty-media]]:mb-0 [&_[data-slot=empty-title]]:text-[1.0625rem] [&_[data-slot=empty-title]]:leading-6 [&_[data-slot=empty-description]]:text-[0.8125rem] [&_[data-slot=empty-description]]:leading-[1.125rem]",
+   default: "gap-6 p-6 md:p-12",
++  still:
++    "gap-6 p-6 md:p-12 [&_[data-slot=empty-header]]:max-w-xl [&_[data-slot=empty-title]]:[font-family:Still_Serif,Georgia,serif] [&_[data-slot=empty-title]]:text-[clamp(2rem,4vw,3.5rem)] [&_[data-slot=empty-title]]:font-normal [&_[data-slot=empty-title]]:leading-tight [&_[data-slot=empty-title]]:tracking-tight",
+   hero: "gap-6 p-6 md:p-12 [&_[data-slot=empty-title]]:text-2xl sm:[&_[data-slot=empty-title]]:text-3xl",
+ } as const;
+
 diff --git a/apps/web/src/components/ui/sidebar.browser.test.tsx b/apps/web/src/components/ui/sidebar.browser.test.tsx
 index 440a3c0a..bca348ef 100644
 --- a/apps/web/src/components/ui/sidebar.browser.test.tsx
 +++ b/apps/web/src/components/ui/sidebar.browser.test.tsx
 @@ -4,7 +4,32 @@ import { expect, it } from "vite-plus/test";
  import "~/index.css";
- 
+
  import { render } from "../../../test/render";
 -import { SidebarProvider, SidebarTrigger } from "./sidebar";
 +import { Sidebar, SidebarProvider, SidebarRail, SidebarTrigger } from "./sidebar";
@@ -4291,7 +4673,7 @@ index 440a3c0a..bca348ef 100644
 +  expect(localStorage.getItem(key)).toBe("240");
 +  localStorage.removeItem(key);
 +});
- 
+
  it("restores collapsed and expanded desktop state after remounting", async () => {
    await page.viewport(1280, 800);
 diff --git a/apps/web/src/components/ui/sidebar.tsx b/apps/web/src/components/ui/sidebar.tsx
@@ -4429,10 +4811,10 @@ index 987c4c09..31b5a7e5 100644
 +++ b/apps/web/src/components/ui/standalone-page.tsx
 @@ -1,6 +1,6 @@
  import type { ReactNode } from "react";
- 
+
 -import { T3Wordmark } from "../T3Wordmark";
 +import { StillWordmark } from "../StillWordmark";
- 
+
  export function StandalonePage({ children }: { readonly children: ReactNode }) {
    return (
 @@ -23,10 +23,8 @@ export function StandalonePageHeader({
@@ -4460,7 +4842,7 @@ index efd3a013..9b7694cf 100644
 +    window.addEventListener("pagehide", () => composerDebouncedStorage.flush());
 +  }
  }
- 
+
  export const PersistedComposerImageAttachment = Schema.Struct({
 diff --git a/apps/web/src/hooks/useTheme.ts b/apps/web/src/hooks/useTheme.ts
 index 2467d890..e8a4e442 100644
@@ -4481,27 +4863,1138 @@ index 2467d890..e8a4e442 100644
 +  appearanceMode: "dark",
    themeHalves: null,
  };
- 
+
 diff --git a/apps/web/src/hostedPairing.ts b/apps/web/src/hostedPairing.ts
 index 6a0998e6..b336d97f 100644
 --- a/apps/web/src/hostedPairing.ts
 +++ b/apps/web/src/hostedPairing.ts
 @@ -32,6 +32,7 @@ function originFromUrl(value: string): string | null {
  }
- 
+
  export function isHostedStaticApp(url?: URL): boolean {
 +  if (import.meta.env.MODE === "still-panel") return true;
    if (configuredBackendUrl()) {
      return false;
    }
+diff --git a/apps/web/src/i18n/translations/de.json b/apps/web/src/i18n/translations/de.json
+index 58c91bc7..3dbf5779 100644
+--- a/apps/web/src/i18n/translations/de.json
++++ b/apps/web/src/i18n/translations/de.json
+@@ -13133,7 +13133,6 @@
+     ]
+   ],
+   "e91952ce5869d80c": "jetzt",
+-  "edf393ff951b533a": "Willkommen bei T3 Code",
+   "85e54785ad23f0a9": [
+     {
+       "t": "span",
+@@ -13147,16 +13146,6 @@
+   ],
+   "216ab7514aea1d61": "Ohne Agenten starten",
+   "501ce2d99da8bfd1": "Richte einen Agenten ein, um zu starten.",
+-  "b089e0792d542bed": [
+-    "T3 Code erfasst pseudonyme Produktnutzungsdaten, um die App zu verbessern. Wie du widersprichst, steht in der",
+-    " ",
+-    {
+-      "t": "a",
+-      "i": 1,
+-      "c": "Datenschutzerklärung"
+-    },
+-    "."
+-  ],
+   "b33f35083757b42c": [
+     "Siehe",
+     " ",
+@@ -13179,14 +13168,6 @@
+   "41c978af6006ea19": "Weitere Agenten in der ACP Registry",
+   "2e2db5059c528f47": "Durchsuchen",
+   "53d6f3510e1d2505": "Bring deine Projekte mit",
+-  "01c6bbc1f4d6794d": [
+-    "T3 Code kann deinen ",
+-    {
+-      "i": 1,
+-      "v": "v"
+-    },
+-    " Sitzungsverlauf lesen, um die Ordner zu finden, in denen du gearbeitet hast, und ihre Git-Remotes."
+-  ],
+   "f38cfff76578bff1": "Meine Projekte finden",
+   "1c90379ba4454864": "Auch meine Nutzungsstatistiken dieser Agents anzeigen, wofür ihre Anmeldung gelesen werden kann, um Limits abzufragen",
+   "2b05cda909713662": [
+@@ -18789,7 +18770,6 @@
+   "4785cb44c3a35f8c": "Aktuell",
+   "93a0de7f3ff8287b": "Nach Updates suchen",
+   "68898ceffcc969e0": "Update verfügbar.",
+-  "074d225fd9ccdd66": "Aktuelle Version der Anwendung.",
+   "57c78e9c8d07f649": [
+     ["policy"],
+     " Nightly-Builds sind nicht verfügbar; wechsle zu Stable, um weiterhin Updates zu erhalten."
+@@ -21070,9 +21050,6 @@
+   "a294d1740aa48375": "Tastenkürzel drücken…",
+   "9648647691fbd9e4": "Tastenkürzel ändern",
+   "5d79960ab601b701": "Tastenkürzel wählen",
+-  "2fbd421139ce3c29": "Zurück",
+-  "c4828c33d09ed09c": "Vorwärts",
+-  "18600b36873c0a35": "T3-Code-Startseite",
+   "aba2fe3ecdb4e1ed": [
+     [
+       "count",
+@@ -21679,7 +21656,6 @@
+   "01b207e2441ffb52": "Seitenleiste einblenden",
+   "5cf7212ba26f2046": "Seitenleiste skalieren",
+   "8f4c3f16439debac": "Seitenleiste umschalten",
+-  "5e7d5c2a89f66d14": "Ziehen, um die Seitenleiste zu skalieren",
+   "0cf0be5f9640aeb9": "Zeigt die mobile Seitenleiste an.",
+   "c0e287e4508ed785": "Seitenleiste umschalten",
+   "f1e337dc6545b197": "Die Zwischenablage-API ist beim Kopieren der Fehlermeldung nicht verfügbar.",
+@@ -22802,5 +22778,29 @@
+       }
+     ]
+   ],
+-  "4ffc7bec32e0b867": ["Navigationseinträge: ", ["enabled"], " von ", ["total"], " an"]
++  "4ffc7bec32e0b867": ["Navigationseinträge: ", ["enabled"], " von ", ["total"], " an"],
++  "d5c3901a26008662": "Willkommen bei Still Agents",
++  "76fd5483bbf2c138": [
++    "Diese App erfasst pseudonyme Produktnutzungsdaten, um die App zu verbessern. Wie du widersprichst, steht in der",
++    " ",
++    {
++      "t": "a",
++      "i": 1,
++      "c": "Datenschutzerklärung"
++    },
++    "."
++  ],
++  "64457cf9f8dcd93a": [
++    "Still Agents kann deinen ",
++    {
++      "i": 1,
++      "v": "v"
++    },
++    " Sitzungsverlauf lesen, um die Ordner zu finden, in denen du gearbeitet hast, und ihre Git-Remotes."
++  ],
++  "7eab6d9c38076caf": "Deine Agenten laufen auf deinem Computer.",
++  "3042027ef5490db0": "Inoffizielle Vorschau von Still Agents auf Basis von T3 Code. Keine Verbindung zu T3 Tools, Inc.",
++  "f636a079f3b0818d": "Info und Updates",
++  "6aae8ca25ebd3c77": "Updates",
++  "a724a03646001f9a": "Zum Ändern der Seitenleistenbreite ziehen oder die Pfeiltasten verwenden"
+ }
+diff --git a/apps/web/src/i18n/translations/en.json b/apps/web/src/i18n/translations/en.json
+index 12e2c073..cd4deb97 100644
+--- a/apps/web/src/i18n/translations/en.json
++++ b/apps/web/src/i18n/translations/en.json
+@@ -12784,7 +12784,6 @@
+     ]
+   ],
+   "e91952ce5869d80c": "now",
+-  "edf393ff951b533a": "Welcome to T3 Code",
+   "85e54785ad23f0a9": [
+     "Setting up",
+     " ",
+@@ -12800,16 +12799,6 @@
+   ],
+   "216ab7514aea1d61": "Start without an agent",
+   "501ce2d99da8bfd1": "Set up one agent to start.",
+-  "b089e0792d542bed": [
+-    "T3 Code collects pseudonymous product usage data to improve the app. To opt out, see the",
+-    " ",
+-    {
+-      "t": "a",
+-      "i": 1,
+-      "c": "privacy policy"
+-    },
+-    "."
+-  ],
+   "b33f35083757b42c": [
+     "See the",
+     " ",
+@@ -12833,14 +12822,6 @@
+   "41c978af6006ea19": "More agents in the ACP Registry",
+   "2e2db5059c528f47": "Browse",
+   "53d6f3510e1d2505": "Bring in your projects",
+-  "01c6bbc1f4d6794d": [
+-    "T3 Code can read your ",
+-    {
+-      "i": 1,
+-      "v": "v"
+-    },
+-    " session history to find the folders you worked in, and their git remotes."
+-  ],
+   "f38cfff76578bff1": "Find my projects",
+   "1c90379ba4454864": "Also show my usage stats from these agents, which can read their sign-in to check limits",
+   "2b05cda909713662": [
+@@ -18510,7 +18491,6 @@
+   "4785cb44c3a35f8c": "Up to Date",
+   "93a0de7f3ff8287b": "Check for Updates",
+   "68898ceffcc969e0": "Update available.",
+-  "074d225fd9ccdd66": "Current version of the application.",
+   "57c78e9c8d07f649": [
+     ["policy"],
+     " Nightly builds are not available; switch to Stable to keep getting updates."
+@@ -20728,9 +20708,6 @@
+   "a294d1740aa48375": "Press shortcut…",
+   "9648647691fbd9e4": "Change shortcut",
+   "5d79960ab601b701": "Choose shortcut",
+-  "2fbd421139ce3c29": "Go back",
+-  "c4828c33d09ed09c": "Go forward",
+-  "18600b36873c0a35": "T3 Code home",
+   "aba2fe3ecdb4e1ed": [
+     [
+       "count",
+@@ -21324,7 +21301,6 @@
+   "01b207e2441ffb52": "Show sidebar",
+   "5cf7212ba26f2046": "Resize Sidebar",
+   "8f4c3f16439debac": "Toggle Sidebar",
+-  "5e7d5c2a89f66d14": "Drag to resize sidebar",
+   "0cf0be5f9640aeb9": "Displays the mobile sidebar.",
+   "c0e287e4508ed785": "Toggle Sidebar",
+   "f1e337dc6545b197": "Clipboard API is unavailable while copying error-message.",
+@@ -22442,5 +22418,29 @@
+       }
+     ]
+   ],
+-  "4ffc7bec32e0b867": ["Navigation entries: ", ["enabled"], " of ", ["total"], " on"]
++  "4ffc7bec32e0b867": ["Navigation entries: ", ["enabled"], " of ", ["total"], " on"],
++  "d5c3901a26008662": "Welcome to Still Agents",
++  "76fd5483bbf2c138": [
++    "This app collects pseudonymous product usage data to improve the app. To opt out, see the",
++    " ",
++    {
++      "t": "a",
++      "i": 1,
++      "c": "privacy policy"
++    },
++    "."
++  ],
++  "64457cf9f8dcd93a": [
++    "Still Agents can read your ",
++    {
++      "i": 1,
++      "v": "v"
++    },
++    " session history to find the folders you worked in, and their git remotes."
++  ],
++  "7eab6d9c38076caf": "Your agents run on your computer.",
++  "3042027ef5490db0": "Unofficial Still Agents preview based on T3 Code. Not affiliated with T3 Tools, Inc.",
++  "f636a079f3b0818d": "About and updates",
++  "6aae8ca25ebd3c77": "Updates",
++  "a724a03646001f9a": "Drag or use the arrow keys to resize the sidebar"
+ }
+diff --git a/apps/web/src/i18n/translations/es.json b/apps/web/src/i18n/translations/es.json
+index 1d060b06..58d8f788 100644
+--- a/apps/web/src/i18n/translations/es.json
++++ b/apps/web/src/i18n/translations/es.json
+@@ -12996,7 +12996,6 @@
+     ]
+   ],
+   "e91952ce5869d80c": "ahora",
+-  "edf393ff951b533a": "Te damos la bienvenida a T3 Code",
+   "85e54785ad23f0a9": [
+     "Configurando",
+     " ",
+@@ -13012,16 +13011,6 @@
+   ],
+   "216ab7514aea1d61": "Empezar sin agente",
+   "501ce2d99da8bfd1": "Configura un agente para empezar.",
+-  "b089e0792d542bed": [
+-    "T3 Code recopila datos de uso del producto seudonimizados para mejorar la app. Para desactivarlo, consulta la",
+-    " ",
+-    {
+-      "t": "a",
+-      "i": 1,
+-      "c": "política de privacidad"
+-    },
+-    "."
+-  ],
+   "b33f35083757b42c": [
+     "Consulta la",
+     " ",
+@@ -13045,14 +13034,6 @@
+   "41c978af6006ea19": "Más agentes en el ACP Registry",
+   "2e2db5059c528f47": "Explorar",
+   "53d6f3510e1d2505": "Trae tus proyectos",
+-  "01c6bbc1f4d6794d": [
+-    "T3 Code puede leer tu historial de sesiones de ",
+-    {
+-      "i": 1,
+-      "v": "v"
+-    },
+-    " para encontrar las carpetas en las que trabajaste y sus remotos de git."
+-  ],
+   "f38cfff76578bff1": "Buscar mis proyectos",
+   "1c90379ba4454864": "Mostrar también mis estadísticas de uso de estos agentes, lo que puede leer su inicio de sesión para consultar límites",
+   "2b05cda909713662": [
+@@ -18730,7 +18711,6 @@
+   "4785cb44c3a35f8c": "Actualizado",
+   "93a0de7f3ff8287b": "Buscar actualizaciones",
+   "68898ceffcc969e0": "Actualización disponible.",
+-  "074d225fd9ccdd66": "Versión actual de la aplicación.",
+   "57c78e9c8d07f649": [
+     ["policy"],
+     " Las compilaciones Nightly no están disponibles; cambia a Stable para seguir recibiendo actualizaciones."
+@@ -20988,9 +20968,6 @@
+   "a294d1740aa48375": "Pulsa el atajo…",
+   "9648647691fbd9e4": "Cambiar atajo",
+   "5d79960ab601b701": "Elegir atajo",
+-  "2fbd421139ce3c29": "Atrás",
+-  "c4828c33d09ed09c": "Adelante",
+-  "18600b36873c0a35": "Inicio de T3 Code",
+   "aba2fe3ecdb4e1ed": [
+     [
+       "count",
+@@ -21591,7 +21568,6 @@
+   "01b207e2441ffb52": "Mostrar barra lateral",
+   "5cf7212ba26f2046": "Cambiar el tamaño de la barra lateral",
+   "8f4c3f16439debac": "Alternar barra lateral",
+-  "5e7d5c2a89f66d14": "Arrastra para cambiar el tamaño de la barra lateral",
+   "0cf0be5f9640aeb9": "Muestra la barra lateral móvil.",
+   "c0e287e4508ed785": "Alternar barra lateral",
+   "f1e337dc6545b197": "La API del portapapeles no está disponible al copiar el mensaje de error.",
+@@ -22734,5 +22710,29 @@
+       }
+     ]
+   ],
+-  "4ffc7bec32e0b867": ["Elementos de navegación: ", ["enabled"], " de ", ["total"], " activados"]
++  "4ffc7bec32e0b867": ["Elementos de navegación: ", ["enabled"], " de ", ["total"], " activados"],
++  "d5c3901a26008662": "Te damos la bienvenida a Still Agents",
++  "76fd5483bbf2c138": [
++    "Esta aplicación recopila datos de uso del producto seudonimizados para mejorar la app. Para desactivarlo, consulta la",
++    " ",
++    {
++      "t": "a",
++      "i": 1,
++      "c": "política de privacidad"
++    },
++    "."
++  ],
++  "64457cf9f8dcd93a": [
++    "Still Agents puede leer tu historial de sesiones de ",
++    {
++      "i": 1,
++      "v": "v"
++    },
++    " para encontrar las carpetas en las que trabajaste y sus remotos de git."
++  ],
++  "7eab6d9c38076caf": "Tus agentes se ejecutan en tu equipo.",
++  "3042027ef5490db0": "Vista previa no oficial de Still Agents basada en T3 Code. Sin afiliación con T3 Tools, Inc.",
++  "f636a079f3b0818d": "Información y actualizaciones",
++  "6aae8ca25ebd3c77": "Actualizaciones",
++  "a724a03646001f9a": "Arrastra o usa las flechas para ajustar el ancho de la barra lateral"
+ }
+diff --git a/apps/web/src/i18n/translations/fr.json b/apps/web/src/i18n/translations/fr.json
+index ca5e5b43..a515f47f 100644
+--- a/apps/web/src/i18n/translations/fr.json
++++ b/apps/web/src/i18n/translations/fr.json
+@@ -13068,7 +13068,6 @@
+     ]
+   ],
+   "e91952ce5869d80c": "maintenant",
+-  "edf393ff951b533a": "Bienvenue dans T3 Code",
+   "85e54785ad23f0a9": [
+     "Configuration de",
+     " ",
+@@ -13084,16 +13083,6 @@
+   ],
+   "216ab7514aea1d61": "Commencer sans agent",
+   "501ce2d99da8bfd1": "Configurez un agent pour commencer.",
+-  "b089e0792d542bed": [
+-    "T3 Code collecte des données d’utilisation du produit pseudonymisées pour améliorer l’app. Pour vous désinscrire, consultez la",
+-    " ",
+-    {
+-      "t": "a",
+-      "i": 1,
+-      "c": "politique de confidentialité"
+-    },
+-    "."
+-  ],
+   "b33f35083757b42c": [
+     "Consultez la",
+     " ",
+@@ -13117,14 +13106,6 @@
+   "41c978af6006ea19": "Plus d’agents dans l’ACP Registry",
+   "2e2db5059c528f47": "Parcourir",
+   "53d6f3510e1d2505": "Importez vos projets",
+-  "01c6bbc1f4d6794d": [
+-    "T3 Code peut lire votre historique de sessions ",
+-    {
+-      "i": 1,
+-      "v": "v"
+-    },
+-    " pour trouver les dossiers dans lesquels vous avez travaillé et leurs remotes git."
+-  ],
+   "f38cfff76578bff1": "Trouver mes projets",
+   "1c90379ba4454864": "Afficher aussi mes statistiques d’utilisation de ces agents, ce qui peut lire leur connexion pour vérifier les limites",
+   "2b05cda909713662": [
+@@ -18830,7 +18811,6 @@
+   "4785cb44c3a35f8c": "À jour",
+   "93a0de7f3ff8287b": "Rechercher des mises à jour",
+   "68898ceffcc969e0": "Mise à jour disponible.",
+-  "074d225fd9ccdd66": "Version actuelle de l’application.",
+   "57c78e9c8d07f649": [
+     ["policy"],
+     " Les builds Nightly ne sont pas disponibles ; passez à Stable pour continuer à recevoir les mises à jour."
+@@ -21108,9 +21088,6 @@
+   "a294d1740aa48375": "Appuyez sur le raccourci…",
+   "9648647691fbd9e4": "Changer le raccourci",
+   "5d79960ab601b701": "Choisir un raccourci",
+-  "2fbd421139ce3c29": "Revenir en arrière",
+-  "c4828c33d09ed09c": "Avancer",
+-  "18600b36873c0a35": "Accueil T3 Code",
+   "aba2fe3ecdb4e1ed": [
+     [
+       "count",
+@@ -21712,7 +21689,6 @@
+   "01b207e2441ffb52": "Afficher la barre latérale",
+   "5cf7212ba26f2046": "Redimensionner la barre latérale",
+   "8f4c3f16439debac": "Afficher ou masquer la barre latérale",
+-  "5e7d5c2a89f66d14": "Faites glisser pour redimensionner la barre latérale",
+   "0cf0be5f9640aeb9": "Affiche la barre latérale mobile.",
+   "c0e287e4508ed785": "Afficher ou masquer la barre latérale",
+   "f1e337dc6545b197": "L’API Presse-papiers n’est pas disponible pour copier le message d’erreur.",
+@@ -22845,5 +22821,29 @@
+       }
+     ]
+   ],
+-  "4ffc7bec32e0b867": ["Éléments de navigation : ", ["enabled"], " sur ", ["total"], " activés"]
++  "4ffc7bec32e0b867": ["Éléments de navigation : ", ["enabled"], " sur ", ["total"], " activés"],
++  "d5c3901a26008662": "Bienvenue dans Still Agents",
++  "76fd5483bbf2c138": [
++    "Cette application collecte des données d’utilisation du produit pseudonymisées pour améliorer l’app. Pour vous désinscrire, consultez la",
++    " ",
++    {
++      "t": "a",
++      "i": 1,
++      "c": "politique de confidentialité"
++    },
++    "."
++  ],
++  "64457cf9f8dcd93a": [
++    "Still Agents peut lire votre historique de sessions ",
++    {
++      "i": 1,
++      "v": "v"
++    },
++    " pour trouver les dossiers dans lesquels vous avez travaillé et leurs remotes git."
++  ],
++  "7eab6d9c38076caf": "Vos agents tournent sur votre ordinateur.",
++  "3042027ef5490db0": "Aperçu non officiel de Still Agents basé sur T3 Code. Sans affiliation avec T3 Tools, Inc.",
++  "f636a079f3b0818d": "À propos et mises à jour",
++  "6aae8ca25ebd3c77": "Mises à jour",
++  "a724a03646001f9a": "Faites glisser ou utilisez les touches fléchées pour redimensionner la barre latérale"
+ }
+diff --git a/apps/web/src/i18n/translations/ja.json b/apps/web/src/i18n/translations/ja.json
+index 4cf5d077..5c41254d 100644
+--- a/apps/web/src/i18n/translations/ja.json
++++ b/apps/web/src/i18n/translations/ja.json
+@@ -12442,7 +12442,6 @@
+     ]
+   ],
+   "e91952ce5869d80c": "たった今",
+-  "edf393ff951b533a": "T3 Code へようこそ",
+   "85e54785ad23f0a9": [
+     {
+       "t": "span",
+@@ -12456,16 +12455,6 @@
+   ],
+   "216ab7514aea1d61": "エージェントなしで開始",
+   "501ce2d99da8bfd1": "開始するにはエージェントを 1 つセットアップしてください。",
+-  "b089e0792d542bed": [
+-    "T3 Code はアプリの改善のために仮名化された製品の使用状況データを収集します。オプトアウトの方法は",
+-    " ",
+-    {
+-      "t": "a",
+-      "i": 1,
+-      "c": "プライバシーポリシー"
+-    },
+-    " をご覧ください。"
+-  ],
+   "b33f35083757b42c": [
+     {
+       "t": "a",
+@@ -12486,14 +12475,6 @@
+   "41c978af6006ea19": "ACP Registry のその他のエージェント",
+   "2e2db5059c528f47": "参照",
+   "53d6f3510e1d2505": "プロジェクトを取り込む",
+-  "01c6bbc1f4d6794d": [
+-    "T3 Code は、",
+-    {
+-      "i": 1,
+-      "v": "v"
+-    },
+-    " のセッション履歴を読み取り、作業したフォルダとその git リモートを見つけることができます。"
+-  ],
+   "f38cfff76578bff1": "プロジェクトを探す",
+   "1c90379ba4454864": "これらのエージェントの使用状況も表示する（上限の確認のためにサインイン情報を読み取る場合があります）",
+   "2b05cda909713662": [
+@@ -17850,7 +17831,6 @@
+   "4785cb44c3a35f8c": "最新です",
+   "93a0de7f3ff8287b": "更新を確認",
+   "68898ceffcc969e0": "更新があります。",
+-  "074d225fd9ccdd66": "アプリケーションの現在のバージョン。",
+   "57c78e9c8d07f649": [
+     ["policy"],
+     " Nightly ビルドは利用できません。更新を受け取り続けるには安定版に切り替えてください。"
+@@ -20097,9 +20077,6 @@
+   "a294d1740aa48375": "ショートカットを押してください…",
+   "9648647691fbd9e4": "ショートカットを変更",
+   "5d79960ab601b701": "ショートカットを選択",
+-  "2fbd421139ce3c29": "戻る",
+-  "c4828c33d09ed09c": "進む",
+-  "18600b36873c0a35": "T3 Code ホーム",
+   "aba2fe3ecdb4e1ed": [
+     [
+       "count",
+@@ -20665,7 +20642,6 @@
+   "01b207e2441ffb52": "サイドバーを表示",
+   "5cf7212ba26f2046": "サイドバーのサイズを変更",
+   "8f4c3f16439debac": "サイドバーの表示を切り替え",
+-  "5e7d5c2a89f66d14": "ドラッグしてサイドバーのサイズを変更",
+   "0cf0be5f9640aeb9": "モバイルのサイドバーを表示します。",
+   "c0e287e4508ed785": "サイドバーの表示を切り替え",
+   "f1e337dc6545b197": "エラーメッセージをコピーする際にクリップボード API を利用できませんでした。",
+@@ -21726,5 +21702,29 @@
+       }
+     ]
+   ],
+-  "4ffc7bec32e0b867": ["ナビゲーション項目: ", ["total"], " 個中 ", ["enabled"], " 個がオン"]
++  "4ffc7bec32e0b867": ["ナビゲーション項目: ", ["total"], " 個中 ", ["enabled"], " 個がオン"],
++  "d5c3901a26008662": "Still Agents へようこそ",
++  "76fd5483bbf2c138": [
++    "このアプリ はアプリの改善のために仮名化された製品の使用状況データを収集します。オプトアウトの方法は",
++    " ",
++    {
++      "t": "a",
++      "i": 1,
++      "c": "プライバシーポリシー"
++    },
++    " をご覧ください。"
++  ],
++  "64457cf9f8dcd93a": [
++    "Still Agents は、",
++    {
++      "i": 1,
++      "v": "v"
++    },
++    " のセッション履歴を読み取り、作業したフォルダとその git リモートを見つけることができます。"
++  ],
++  "7eab6d9c38076caf": "エージェントはあなたのコンピューターで実行されます。",
++  "3042027ef5490db0": "T3 Code をベースにした Still Agents の非公式プレビューです。T3 Tools, Inc. とは関係ありません。",
++  "f636a079f3b0818d": "このアプリについてとアップデート",
++  "6aae8ca25ebd3c77": "アップデート",
++  "a724a03646001f9a": "ドラッグまたは矢印キーでサイドバーの幅を変更"
+ }
+diff --git a/apps/web/src/i18n/translations/ko.json b/apps/web/src/i18n/translations/ko.json
+index 071403eb..12e04f65 100644
+--- a/apps/web/src/i18n/translations/ko.json
++++ b/apps/web/src/i18n/translations/ko.json
+@@ -12288,7 +12288,6 @@
+     ]
+   ],
+   "e91952ce5869d80c": "지금",
+-  "edf393ff951b533a": "T3 Code에 오신 것을 환영합니다",
+   "85e54785ad23f0a9": [
+     {
+       "t": "span",
+@@ -12302,16 +12301,6 @@
+   ],
+   "216ab7514aea1d61": "에이전트 없이 시작",
+   "501ce2d99da8bfd1": "시작하려면 에이전트를 하나 설정하세요.",
+-  "b089e0792d542bed": [
+-    "T3 Code는 앱 개선을 위해 가명 처리된 제품 사용 데이터를 수집합니다. 거부하려면",
+-    " ",
+-    {
+-      "t": "a",
+-      "i": 1,
+-      "c": "개인정보처리방침"
+-    },
+-    "을 확인하세요."
+-  ],
+   "b33f35083757b42c": [
+     {
+       "t": "a",
+@@ -12332,14 +12321,6 @@
+   "41c978af6006ea19": "ACP Registry의 에이전트 더 보기",
+   "2e2db5059c528f47": "둘러보기",
+   "53d6f3510e1d2505": "프로젝트 가져오기",
+-  "01c6bbc1f4d6794d": [
+-    "T3 Code는 ",
+-    {
+-      "i": 1,
+-      "v": "v"
+-    },
+-    " 세션 기록을 읽어 작업한 폴더와 해당 git 원격 저장소를 찾을 수 있습니다."
+-  ],
+   "f38cfff76578bff1": "내 프로젝트 찾기",
+   "1c90379ba4454864": "이 에이전트들의 사용량 통계도 표시 (한도 확인을 위해 로그인 정보를 읽을 수 있음)",
+   "2b05cda909713662": [
+@@ -17744,7 +17725,6 @@
+   "4785cb44c3a35f8c": "최신 상태",
+   "93a0de7f3ff8287b": "업데이트 확인",
+   "68898ceffcc969e0": "업데이트가 있습니다.",
+-  "074d225fd9ccdd66": "애플리케이션의 현재 버전입니다.",
+   "57c78e9c8d07f649": [
+     ["policy"],
+     " Nightly 빌드를 사용할 수 없습니다. 계속 업데이트를 받으려면 Stable로 전환하세요."
+@@ -19952,9 +19932,6 @@
+   "a294d1740aa48375": "단축키 누르기…",
+   "9648647691fbd9e4": "단축키 변경",
+   "5d79960ab601b701": "단축키 선택",
+-  "2fbd421139ce3c29": "뒤로",
+-  "c4828c33d09ed09c": "앞으로",
+-  "18600b36873c0a35": "T3 Code 홈",
+   "aba2fe3ecdb4e1ed": [
+     [
+       "count",
+@@ -20519,7 +20496,6 @@
+   "01b207e2441ffb52": "사이드바 표시",
+   "5cf7212ba26f2046": "사이드바 크기 조정",
+   "8f4c3f16439debac": "사이드바 전환",
+-  "5e7d5c2a89f66d14": "끌어서 사이드바 크기 조정",
+   "0cf0be5f9640aeb9": "모바일 사이드바를 표시합니다.",
+   "c0e287e4508ed785": "사이드바 전환",
+   "f1e337dc6545b197": "오류 메시지를 복사하는 중 클립보드 API를 사용할 수 없습니다.",
+@@ -21575,5 +21551,29 @@
+       }
+     ]
+   ],
+-  "4ffc7bec32e0b867": ["탐색 항목: ", ["total"], "개 중 ", ["enabled"], "개 켜짐"]
++  "4ffc7bec32e0b867": ["탐색 항목: ", ["total"], "개 중 ", ["enabled"], "개 켜짐"],
++  "d5c3901a26008662": "Still Agents에 오신 것을 환영합니다",
++  "76fd5483bbf2c138": [
++    "이 앱은 앱 개선을 위해 가명 처리된 제품 사용 데이터를 수집합니다. 거부하려면",
++    " ",
++    {
++      "t": "a",
++      "i": 1,
++      "c": "개인정보처리방침"
++    },
++    "을 확인하세요."
++  ],
++  "64457cf9f8dcd93a": [
++    "Still Agents는 ",
++    {
++      "i": 1,
++      "v": "v"
++    },
++    " 세션 기록을 읽어 작업한 폴더와 해당 git 원격 저장소를 찾을 수 있습니다."
++  ],
++  "7eab6d9c38076caf": "에이전트는 내 컴퓨터에서 실행됩니다.",
++  "3042027ef5490db0": "T3 Code 기반의 비공식 Still Agents 미리보기입니다. T3 Tools, Inc.와 관련이 없습니다.",
++  "f636a079f3b0818d": "정보 및 업데이트",
++  "6aae8ca25ebd3c77": "업데이트",
++  "a724a03646001f9a": "드래그하거나 방향키를 사용하여 사이드바 크기 조정"
+ }
+diff --git a/apps/web/src/i18n/translations/pl.json b/apps/web/src/i18n/translations/pl.json
+index af31e981..101a3c83 100644
+--- a/apps/web/src/i18n/translations/pl.json
++++ b/apps/web/src/i18n/translations/pl.json
+@@ -14096,7 +14096,6 @@
+     ]
+   ],
+   "e91952ce5869d80c": "teraz",
+-  "edf393ff951b533a": "Witamy w T3 Code",
+   "85e54785ad23f0a9": [
+     "Konfigurowanie",
+     " ",
+@@ -14112,16 +14111,6 @@
+   ],
+   "216ab7514aea1d61": "Rozpocznij bez agenta",
+   "501ce2d99da8bfd1": "Aby rozpocząć, skonfiguruj jednego agenta.",
+-  "b089e0792d542bed": [
+-    "T3 Code zbiera pseudonimowe dane o użytkowaniu produktu, aby ulepszać aplikację. Jak z tego zrezygnować, opisuje",
+-    " ",
+-    {
+-      "t": "a",
+-      "i": 1,
+-      "c": "polityka prywatności"
+-    },
+-    "."
+-  ],
+   "b33f35083757b42c": [
+     "Zobacz",
+     " ",
+@@ -14145,14 +14134,6 @@
+   "41c978af6006ea19": "Więcej agentów w rejestrze ACP",
+   "2e2db5059c528f47": "Przeglądaj",
+   "53d6f3510e1d2505": "Zaimportuj swoje projekty",
+-  "01c6bbc1f4d6794d": [
+-    "T3 Code może odczytać historię sesji ",
+-    {
+-      "i": 1,
+-      "v": "v"
+-    },
+-    ", aby znaleźć foldery, w których pracowano, oraz ich zdalne repozytoria git."
+-  ],
+   "f38cfff76578bff1": "Znajdź moje projekty",
+   "1c90379ba4454864": "Pokaż też moje statystyki użycia z tych agentów, co może odczytać ich dane logowania w celu sprawdzenia limitów",
+   "2b05cda909713662": [
+@@ -20161,7 +20142,6 @@
+   "4785cb44c3a35f8c": "Aktualne",
+   "93a0de7f3ff8287b": "Sprawdź aktualizacje",
+   "68898ceffcc969e0": "Dostępna aktualizacja.",
+-  "074d225fd9ccdd66": "Bieżąca wersja aplikacji.",
+   "57c78e9c8d07f649": [
+     ["policy"],
+     " Kompilacje Nightly nie są dostępne; przełącz się na Stable, aby nadal otrzymywać aktualizacje."
+@@ -22500,9 +22480,6 @@
+   "a294d1740aa48375": "Naciśnij skrót…",
+   "9648647691fbd9e4": "Zmień skrót",
+   "5d79960ab601b701": "Wybierz skrót",
+-  "2fbd421139ce3c29": "Wstecz",
+-  "c4828c33d09ed09c": "Do przodu",
+-  "18600b36873c0a35": "Strona główna T3 Code",
+   "aba2fe3ecdb4e1ed": [
+     [
+       "count",
+@@ -23220,7 +23197,6 @@
+   "01b207e2441ffb52": "Pokaż panel boczny",
+   "5cf7212ba26f2046": "Zmień rozmiar panelu bocznego",
+   "8f4c3f16439debac": "Przełącz panel boczny",
+-  "5e7d5c2a89f66d14": "Przeciągnij, aby zmienić rozmiar panelu bocznego",
+   "0cf0be5f9640aeb9": "Wyświetla mobilny panel boczny.",
+   "c0e287e4508ed785": "Przełącz panel boczny",
+   "f1e337dc6545b197": "Clipboard API jest niedostępne podczas kopiowania komunikatu błędu.",
+@@ -24371,5 +24347,29 @@
+       }
+     ]
+   ],
+-  "4ffc7bec32e0b867": ["Elementy nawigacji: włączone ", ["enabled"], " z ", ["total"]]
++  "4ffc7bec32e0b867": ["Elementy nawigacji: włączone ", ["enabled"], " z ", ["total"]],
++  "d5c3901a26008662": "Witamy w Still Agents",
++  "76fd5483bbf2c138": [
++    "Ta aplikacja zbiera pseudonimowe dane o użytkowaniu produktu, aby ulepszać aplikację. Jak z tego zrezygnować, opisuje",
++    " ",
++    {
++      "t": "a",
++      "i": 1,
++      "c": "polityka prywatności"
++    },
++    "."
++  ],
++  "64457cf9f8dcd93a": [
++    "Still Agents może odczytać historię sesji ",
++    {
++      "i": 1,
++      "v": "v"
++    },
++    ", aby znaleźć foldery, w których pracowano, oraz ich zdalne repozytoria git."
++  ],
++  "7eab6d9c38076caf": "Twoi agenci działają na Twoim komputerze.",
++  "3042027ef5490db0": "Nieoficjalna wersja zapoznawcza Still Agents oparta na T3 Code. Brak powiązań z T3 Tools, Inc.",
++  "f636a079f3b0818d": "Informacje i aktualizacje",
++  "6aae8ca25ebd3c77": "Aktualizacje",
++  "a724a03646001f9a": "Przeciągnij lub użyj klawiszy strzałek, aby zmienić rozmiar panelu bocznego"
+ }
+diff --git a/apps/web/src/i18n/translations/pt-BR.json b/apps/web/src/i18n/translations/pt-BR.json
+index fb7e1360..6fdfa61c 100644
+--- a/apps/web/src/i18n/translations/pt-BR.json
++++ b/apps/web/src/i18n/translations/pt-BR.json
+@@ -13030,7 +13030,6 @@
+     ]
+   ],
+   "e91952ce5869d80c": "agora",
+-  "edf393ff951b533a": "Boas-vindas ao T3 Code",
+   "85e54785ad23f0a9": [
+     "Configurando",
+     " ",
+@@ -13046,16 +13045,6 @@
+   ],
+   "216ab7514aea1d61": "Começar sem agente",
+   "501ce2d99da8bfd1": "Configure um agente para começar.",
+-  "b089e0792d542bed": [
+-    "O T3 Code coleta dados de uso do produto pseudonimizados para melhorar o app. Para recusar, consulte a",
+-    " ",
+-    {
+-      "t": "a",
+-      "i": 1,
+-      "c": "política de privacidade"
+-    },
+-    "."
+-  ],
+   "b33f35083757b42c": [
+     "Consulte a",
+     " ",
+@@ -13079,14 +13068,6 @@
+   "41c978af6006ea19": "Mais agentes no ACP Registry",
+   "2e2db5059c528f47": "Navegar",
+   "53d6f3510e1d2505": "Traga seus projetos",
+-  "01c6bbc1f4d6794d": [
+-    "O T3 Code pode ler seu histórico de sessões do ",
+-    {
+-      "i": 1,
+-      "v": "v"
+-    },
+-    " para encontrar as pastas em que você trabalhou e seus remotos git."
+-  ],
+   "f38cfff76578bff1": "Encontrar meus projetos",
+   "1c90379ba4454864": "Mostrar também minhas estatísticas de uso desses agentes, o que pode ler o login deles para verificar limites",
+   "2b05cda909713662": [
+@@ -18760,7 +18741,6 @@
+   "4785cb44c3a35f8c": "Atualizado",
+   "93a0de7f3ff8287b": "Verificar atualizações",
+   "68898ceffcc969e0": "Atualização disponível.",
+-  "074d225fd9ccdd66": "Versão atual do aplicativo.",
+   "57c78e9c8d07f649": [
+     ["policy"],
+     " As builds Nightly não estão disponíveis; mude para Estável para continuar recebendo atualizações."
+@@ -21016,9 +20996,6 @@
+   "a294d1740aa48375": "Pressione o atalho…",
+   "9648647691fbd9e4": "Alterar atalho",
+   "5d79960ab601b701": "Escolher atalho",
+-  "2fbd421139ce3c29": "Voltar",
+-  "c4828c33d09ed09c": "Avançar",
+-  "18600b36873c0a35": "Início do T3 Code",
+   "aba2fe3ecdb4e1ed": [
+     [
+       "count",
+@@ -21621,7 +21598,6 @@
+   "01b207e2441ffb52": "Mostrar barra lateral",
+   "5cf7212ba26f2046": "Redimensionar barra lateral",
+   "8f4c3f16439debac": "Alternar barra lateral",
+-  "5e7d5c2a89f66d14": "Arraste para redimensionar a barra lateral",
+   "0cf0be5f9640aeb9": "Exibe a barra lateral móvel.",
+   "c0e287e4508ed785": "Alternar barra lateral",
+   "f1e337dc6545b197": "A API da área de transferência não está disponível ao copiar a mensagem de erro.",
+@@ -22750,5 +22726,29 @@
+       }
+     ]
+   ],
+-  "4ffc7bec32e0b867": ["Itens de navegação: ", ["enabled"], " de ", ["total"], " ativados"]
++  "4ffc7bec32e0b867": ["Itens de navegação: ", ["enabled"], " de ", ["total"], " ativados"],
++  "d5c3901a26008662": "Boas-vindas ao Still Agents",
++  "76fd5483bbf2c138": [
++    "Este app coleta dados de uso do produto pseudonimizados para melhorar o app. Para recusar, consulte a",
++    " ",
++    {
++      "t": "a",
++      "i": 1,
++      "c": "política de privacidade"
++    },
++    "."
++  ],
++  "64457cf9f8dcd93a": [
++    "O Still Agents pode ler seu histórico de sessões do ",
++    {
++      "i": 1,
++      "v": "v"
++    },
++    " para encontrar as pastas em que você trabalhou e seus remotos git."
++  ],
++  "7eab6d9c38076caf": "Seus agentes rodam no seu computador.",
++  "3042027ef5490db0": "Prévia não oficial do Still Agents baseada no T3 Code. Sem vínculo com a T3 Tools, Inc.",
++  "f636a079f3b0818d": "Sobre e atualizações",
++  "6aae8ca25ebd3c77": "Atualizações",
++  "a724a03646001f9a": "Arraste ou use as teclas de seta para redimensionar a barra lateral"
+ }
+diff --git a/apps/web/src/i18n/translations/ru.json b/apps/web/src/i18n/translations/ru.json
+index d882e1e7..770ec781 100644
+--- a/apps/web/src/i18n/translations/ru.json
++++ b/apps/web/src/i18n/translations/ru.json
+@@ -14005,7 +14005,6 @@
+     ]
+   ],
+   "e91952ce5869d80c": "сейчас",
+-  "edf393ff951b533a": "Добро пожаловать в T3 Code",
+   "85e54785ad23f0a9": [
+     "Настройка",
+     " ",
+@@ -14021,16 +14020,6 @@
+   ],
+   "216ab7514aea1d61": "Начать без агента",
+   "501ce2d99da8bfd1": "Настройте одного агента, чтобы начать.",
+-  "b089e0792d542bed": [
+-    "T3 Code собирает псевдонимизированные данные об использовании продукта, чтобы улучшать приложение. Как отказаться — см.",
+-    " ",
+-    {
+-      "t": "a",
+-      "i": 1,
+-      "c": "политику конфиденциальности"
+-    },
+-    "."
+-  ],
+   "b33f35083757b42c": [
+     "См.",
+     " ",
+@@ -14054,14 +14043,6 @@
+   "41c978af6006ea19": "Больше агентов в ACP Registry",
+   "2e2db5059c528f47": "Обзор",
+   "53d6f3510e1d2505": "Перенесите свои проекты",
+-  "01c6bbc1f4d6794d": [
+-    "T3 Code может прочитать историю сеансов ",
+-    {
+-      "i": 1,
+-      "v": "v"
+-    },
+-    ", чтобы найти папки, в которых вы работали, и их git-remote."
+-  ],
+   "f38cfff76578bff1": "Найти мои проекты",
+   "1c90379ba4454864": "Также показывать статистику использования этих агентов — для проверки лимитов могут читаться их данные входа",
+   "2b05cda909713662": [
+@@ -19980,7 +19961,6 @@
+   "4785cb44c3a35f8c": "Обновлений нет",
+   "93a0de7f3ff8287b": "Проверить обновления",
+   "68898ceffcc969e0": "Доступно обновление.",
+-  "074d225fd9ccdd66": "Текущая версия приложения.",
+   "57c78e9c8d07f649": [
+     ["policy"],
+     " Сборки Nightly недоступны; переключитесь на стабильный канал, чтобы продолжать получать обновления."
+@@ -22319,9 +22299,6 @@
+   "a294d1740aa48375": "Нажмите сочетание…",
+   "9648647691fbd9e4": "Изменить сочетание",
+   "5d79960ab601b701": "Выбрать сочетание",
+-  "2fbd421139ce3c29": "Назад",
+-  "c4828c33d09ed09c": "Вперёд",
+-  "18600b36873c0a35": "Главная T3 Code",
+   "aba2fe3ecdb4e1ed": [
+     [
+       "count",
+@@ -23039,7 +23016,6 @@
+   "01b207e2441ffb52": "Показать боковую панель",
+   "5cf7212ba26f2046": "Изменить размер боковой панели",
+   "8f4c3f16439debac": "Показать или скрыть боковую панель",
+-  "5e7d5c2a89f66d14": "Перетащите, чтобы изменить размер боковой панели",
+   "0cf0be5f9640aeb9": "Показывает мобильную боковую панель.",
+   "c0e287e4508ed785": "Показать или скрыть боковую панель",
+   "f1e337dc6545b197": "API буфера обмена недоступен при копировании сообщения об ошибке.",
+@@ -24207,5 +24183,29 @@
+       }
+     ]
+   ],
+-  "4ffc7bec32e0b867": ["Элементы навигации: включено ", ["enabled"], " из ", ["total"]]
++  "4ffc7bec32e0b867": ["Элементы навигации: включено ", ["enabled"], " из ", ["total"]],
++  "d5c3901a26008662": "Добро пожаловать в Still Agents",
++  "76fd5483bbf2c138": [
++    "Это приложение собирает псевдонимизированные данные об использовании продукта, чтобы улучшать приложение. Как отказаться — см.",
++    " ",
++    {
++      "t": "a",
++      "i": 1,
++      "c": "политику конфиденциальности"
++    },
++    "."
++  ],
++  "64457cf9f8dcd93a": [
++    "Still Agents может прочитать историю сеансов ",
++    {
++      "i": 1,
++      "v": "v"
++    },
++    ", чтобы найти папки, в которых вы работали, и их git-remote."
++  ],
++  "7eab6d9c38076caf": "Ваши агенты работают на вашем компьютере.",
++  "3042027ef5490db0": "Неофициальная предварительная версия Still Agents на основе T3 Code. Не связана с T3 Tools, Inc.",
++  "f636a079f3b0818d": "О приложении и обновления",
++  "6aae8ca25ebd3c77": "Обновления",
++  "a724a03646001f9a": "Перетащите или используйте клавиши со стрелками для изменения ширины боковой панели"
+ }
+diff --git a/apps/web/src/i18n/translations/sv.json b/apps/web/src/i18n/translations/sv.json
+index 7d2ac8c3..29270be5 100644
+--- a/apps/web/src/i18n/translations/sv.json
++++ b/apps/web/src/i18n/translations/sv.json
+@@ -12935,7 +12935,6 @@
+     ]
+   ],
+   "e91952ce5869d80c": "nu",
+-  "edf393ff951b533a": "Välkommen till T3 Code",
+   "85e54785ad23f0a9": [
+     "Konfigurerar",
+     " ",
+@@ -12951,16 +12950,6 @@
+   ],
+   "216ab7514aea1d61": "Starta utan agent",
+   "501ce2d99da8bfd1": "Konfigurera en agent för att starta.",
+-  "b089e0792d542bed": [
+-    "T3 Code samlar in pseudonyma produktanvändningsdata för att förbättra appen. Se",
+-    " ",
+-    {
+-      "t": "a",
+-      "i": 1,
+-      "c": "integritetspolicyn"
+-    },
+-    " för att välja bort det."
+-  ],
+   "b33f35083757b42c": [
+     "Se",
+     " ",
+@@ -12984,14 +12973,6 @@
+   "41c978af6006ea19": "Fler agenter i ACP Registry",
+   "2e2db5059c528f47": "Bläddra",
+   "53d6f3510e1d2505": "Ta med dina projekt",
+-  "01c6bbc1f4d6794d": [
+-    "T3 Code kan läsa din sessionshistorik från ",
+-    {
+-      "i": 1,
+-      "v": "v"
+-    },
+-    " för att hitta mapparna du arbetat i och deras git-remotes."
+-  ],
+   "f38cfff76578bff1": "Hitta mina projekt",
+   "1c90379ba4454864": "Visa även min användningsstatistik från dessa agenter, vilket kan läsa deras inloggning för att kontrollera gränser",
+   "2b05cda909713662": [
+@@ -18629,7 +18610,6 @@
+   "4785cb44c3a35f8c": "Uppdaterad",
+   "93a0de7f3ff8287b": "Sök efter uppdateringar",
+   "68898ceffcc969e0": "Uppdatering tillgänglig.",
+-  "074d225fd9ccdd66": "Programmets aktuella version.",
+   "57c78e9c8d07f649": [
+     ["policy"],
+     " Nightly-versioner är inte tillgängliga; byt till Stable för att fortsätta få uppdateringar."
+@@ -20889,9 +20869,6 @@
+   "a294d1740aa48375": "Tryck på kortkommando…",
+   "9648647691fbd9e4": "Ändra kortkommando",
+   "5d79960ab601b701": "Välj kortkommando",
+-  "2fbd421139ce3c29": "Gå tillbaka",
+-  "c4828c33d09ed09c": "Gå framåt",
+-  "18600b36873c0a35": "T3 Code start",
+   "aba2fe3ecdb4e1ed": [
+     [
+       "count",
+@@ -21486,7 +21463,6 @@
+   "01b207e2441ffb52": "Visa sidofältet",
+   "5cf7212ba26f2046": "Ändra storlek på sidofältet",
+   "8f4c3f16439debac": "Växla sidofält",
+-  "5e7d5c2a89f66d14": "Dra för att ändra storlek på sidofältet",
+   "0cf0be5f9640aeb9": "Visar sidofältet för mobil.",
+   "c0e287e4508ed785": "Växla sidofält",
+   "f1e337dc6545b197": "Urklipps-API:t är inte tillgängligt vid kopiering av felmeddelandet.",
+@@ -22587,5 +22563,29 @@
+       }
+     ]
+   ],
+-  "4ffc7bec32e0b867": ["Navigeringsposter: ", ["enabled"], " av ", ["total"], " på"]
++  "4ffc7bec32e0b867": ["Navigeringsposter: ", ["enabled"], " av ", ["total"], " på"],
++  "d5c3901a26008662": "Välkommen till Still Agents",
++  "76fd5483bbf2c138": [
++    "Den här appen samlar in pseudonyma produktanvändningsdata för att förbättra appen. Se",
++    " ",
++    {
++      "t": "a",
++      "i": 1,
++      "c": "integritetspolicyn"
++    },
++    " för att välja bort det."
++  ],
++  "64457cf9f8dcd93a": [
++    "Still Agents kan läsa din sessionshistorik från ",
++    {
++      "i": 1,
++      "v": "v"
++    },
++    " för att hitta mapparna du arbetat i och deras git-remotes."
++  ],
++  "7eab6d9c38076caf": "Dina agenter körs på din dator.",
++  "3042027ef5490db0": "Inofficiell förhandsversion av Still Agents baserad på T3 Code. Ingen koppling till T3 Tools, Inc.",
++  "f636a079f3b0818d": "Om och uppdateringar",
++  "6aae8ca25ebd3c77": "Uppdateringar",
++  "a724a03646001f9a": "Dra eller använd piltangenterna för att ändra sidofältets storlek"
+ }
+diff --git a/apps/web/src/i18n/translations/zh.json b/apps/web/src/i18n/translations/zh.json
+index 26a6a41b..0ecbc74b 100644
+--- a/apps/web/src/i18n/translations/zh.json
++++ b/apps/web/src/i18n/translations/zh.json
+@@ -12016,7 +12016,6 @@
+     ]
+   ],
+   "e91952ce5869d80c": "刚刚",
+-  "edf393ff951b533a": "欢迎使用 T3 Code",
+   "85e54785ad23f0a9": [
+     "正在设置",
+     " ",
+@@ -12032,16 +12031,6 @@
+   ],
+   "216ab7514aea1d61": "不使用智能体直接开始",
+   "501ce2d99da8bfd1": "设置一个智能体即可开始。",
+-  "b089e0792d542bed": [
+-    "T3 Code 会收集假名化产品使用数据以改进应用。如需退出，请参阅",
+-    " ",
+-    {
+-      "t": "a",
+-      "i": 1,
+-      "c": "隐私政策"
+-    },
+-    "。"
+-  ],
+   "b33f35083757b42c": [
+     "请参阅",
+     " ",
+@@ -12065,14 +12054,6 @@
+   "41c978af6006ea19": "ACP Registry 中的更多智能体",
+   "2e2db5059c528f47": "浏览",
+   "53d6f3510e1d2505": "导入你的项目",
+-  "01c6bbc1f4d6794d": [
+-    "T3 Code 可以读取你的 ",
+-    {
+-      "i": 1,
+-      "v": "v"
+-    },
+-    " 会话历史，以找到你工作过的文件夹及其 git 远程仓库。"
+-  ],
+   "f38cfff76578bff1": "查找我的项目",
+   "1c90379ba4454864": "同时显示这些代理的用量统计（可能会读取其登录信息以查询限额）",
+   "2b05cda909713662": [
+@@ -17439,7 +17420,6 @@
+   "4785cb44c3a35f8c": "已是最新版本",
+   "93a0de7f3ff8287b": "检查更新",
+   "68898ceffcc969e0": "有可用更新。",
+-  "074d225fd9ccdd66": "应用的当前版本。",
+   "57c78e9c8d07f649": [["policy"], " 无法使用 Nightly 版本；切换到 Stable 以继续获取更新。"],
+   "ca076b96fd7c5815": [["policy"], " 无法使用 Nightly 版本。"],
+   "26ce9e63ab01b36f": [
+@@ -19605,9 +19585,6 @@
+   "a294d1740aa48375": "按下快捷键…",
+   "9648647691fbd9e4": "更改快捷键",
+   "5d79960ab601b701": "选择快捷键",
+-  "2fbd421139ce3c29": "后退",
+-  "c4828c33d09ed09c": "前进",
+-  "18600b36873c0a35": "T3 Code 首页",
+   "aba2fe3ecdb4e1ed": [
+     [
+       "count",
+@@ -20153,7 +20130,6 @@
+   "01b207e2441ffb52": "显示侧边栏",
+   "5cf7212ba26f2046": "调整侧边栏宽度",
+   "8f4c3f16439debac": "切换侧边栏",
+-  "5e7d5c2a89f66d14": "拖动以调整侧边栏宽度",
+   "0cf0be5f9640aeb9": "显示移动端侧边栏。",
+   "c0e287e4508ed785": "切换侧边栏",
+   "f1e337dc6545b197": "复制错误信息时剪贴板 API 不可用。",
+@@ -21200,5 +21176,29 @@
+       }
+     ]
+   ],
+-  "4ffc7bec32e0b867": ["导航项：已启用 ", ["enabled"], "/", ["total"], " 项"]
++  "4ffc7bec32e0b867": ["导航项：已启用 ", ["enabled"], "/", ["total"], " 项"],
++  "d5c3901a26008662": "欢迎使用 Still Agents",
++  "76fd5483bbf2c138": [
++    "此应用 会收集假名化产品使用数据以改进应用。如需退出，请参阅",
++    " ",
++    {
++      "t": "a",
++      "i": 1,
++      "c": "隐私政策"
++    },
++    "。"
++  ],
++  "64457cf9f8dcd93a": [
++    "Still Agents 可以读取你的 ",
++    {
++      "i": 1,
++      "v": "v"
++    },
++    " 会话历史，以找到你工作过的文件夹及其 git 远程仓库。"
++  ],
++  "7eab6d9c38076caf": "智能体在你的电脑上运行。",
++  "3042027ef5490db0": "基于 T3 Code 的非官方 Still Agents 预览版。与 T3 Tools, Inc. 无关联。",
++  "f636a079f3b0818d": "关于和更新",
++  "6aae8ca25ebd3c77": "更新",
++  "a724a03646001f9a": "拖动或使用方向键调整侧边栏宽度"
+ }
 diff --git a/apps/web/src/index.css b/apps/web/src/index.css
-index 4834433a..9f031f14 100644
+index 4834433a..a6e213af 100644
 --- a/apps/web/src/index.css
 +++ b/apps/web/src/index.css
 @@ -2,6 +2,30 @@
  @layer theme, base, clerk, components, utilities;
  @import "tailwindcss";
- 
+
 +@font-face {
 +  font-family: Geist;
 +  src: url("/still/geist-latin.woff2") format("woff2");
@@ -4539,7 +6032,7 @@ index 4834433a..9f031f14 100644
 -    ui-monospace, "SF Mono", "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace;
 +    "Geist Mono", "SF Mono", "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace;
  }
- 
+
  @theme inline {
 @@ -296,6 +320,9 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
    --color-sidebar-foreground: var(--contrast-sidebar-foreground);
@@ -4551,7 +6044,68 @@ index 4834433a..9f031f14 100644
    --color-sidebar-row-hover: var(--contrast-sidebar-row-hover);
    --color-sidebar-row-active: var(--contrast-sidebar-row-active);
    --color-sidebar-row-selected: var(--contrast-sidebar-row-selected);
-@@ -1185,7 +1212,7 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
+@@ -1159,6 +1186,60 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
+   background-size: var(--surface-grain-size);
+ }
+
++/* Only the bundled Still panel receives these textures from the desktop host. */
++html[data-still-panel]:not([data-theme-id]) {
++  @variant dark {
++    --background: #080709;
++    --surface-grain: none;
++    --sidebar: #141215;
++    --sidebar-foreground: #eee9ef;
++    --sidebar-muted-foreground: #ada6b1;
++    --sidebar-control-surface: #201d21;
++    --sidebar-border: #2b272d;
++    --sidebar-row-hover: #242125;
++    --sidebar-row-selected: #311d20;
++    --sidebar-action: #ff7370;
++    --message-surface: #211e23;
++    --message-foreground: #f4eff4;
++    --muted-foreground: #ada6b1;
++    --surface-raised: #1c191e;
++    --still-composer-border: rgb(255 255 255 / 16%);
++
++    @media (forced-colors: none) and (prefers-contrast: no-preference) {
++      & :is(.still-welcome, .still-conversation) {
++        --still-depth: 0.48;
++        background-image:
++          linear-gradient(
++            rgb(8 7 9 / calc(1 - var(--still-lighting, 0.78) * var(--still-depth))) 0 100%
++          ),
++          url("/still/particle-aurora.svg"), url("/still/workspace-silk.webp");
++        background-size:
++          100% 100%,
++          100% 165px,
++          100% 290px;
++        background-position:
++          center,
++          center bottom 90px,
++          center bottom;
++        background-repeat: no-repeat;
++        background-blend-mode: normal, screen, normal;
++      }
++
++      & .still-welcome {
++        --still-depth: 0.82;
++        background-size:
++          100% 100%,
++          100% 28%,
++          100% 64%;
++        background-position:
++          center,
++          center 71%,
++          center 84%;
++      }
++    }
++  }
++}
++
+ /* Suppress all transitions during theme changes */
+ .no-transitions,
+ .no-transitions *,
+@@ -1185,7 +1266,7 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
    --card-foreground: var(--color-zinc-900);
    --popover: var(--color-white);
    --popover-foreground: var(--color-zinc-900);
@@ -4560,7 +6114,7 @@ index 4834433a..9f031f14 100644
    --primary-foreground: var(--color-white);
    --secondary: var(--color-zinc-50);
    --secondary-foreground: var(--color-zinc-800);
-@@ -1209,7 +1236,7 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
+@@ -1209,7 +1290,7 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
    --destructive: var(--error);
    --border: var(--color-zinc-200);
    --input: var(--color-zinc-300);
@@ -4569,7 +6123,7 @@ index 4834433a..9f031f14 100644
    --destructive-foreground: var(--error-foreground);
    --info: var(--color-blue-500);
    --info-foreground: var(--color-blue-700);
-@@ -1222,17 +1249,19 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
+@@ -1222,17 +1303,19 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
    --warning: var(--color-amber-500);
    --warning-foreground: var(--color-amber-700);
    --warning-surface: color-mix(in srgb, var(--warning) 8%, transparent);
@@ -4595,8 +6149,8 @@ index 4834433a..9f031f14 100644
    --sidebar-border: var(--border);
    --sidebar-stage-fade: var(--sidebar);
    --code-background: color-mix(in srgb, var(--card) 90%, var(--background));
-@@ -1244,51 +1273,54 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
- 
+@@ -1244,51 +1327,54 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
+
    @variant dark {
      color-scheme: dark;
 -    /* The canvas is true black, matching the sidebar. Raised surfaces keep the tone they had
@@ -4665,7 +6219,7 @@ index 4834433a..9f031f14 100644
      --terminal-selection-background: rgb(180 203 255 / 25%);
    }
  }
- 
+
 -/* Keep both sidebar implementations (default and legacy) on the same quiet
 -   zinc hierarchy: zinc-50 navigation, zinc-25 hover, and white selected/raised
 -   surfaces. */
@@ -4673,7 +6227,7 @@ index 4834433a..9f031f14 100644
  [data-app-sidebar] {
    --background: var(--color-zinc-25);
    --foreground: var(--color-zinc-900);
-@@ -1297,41 +1329,49 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
+@@ -1297,41 +1383,49 @@ html[data-mobile-composer-route-transition="true"]::view-transition-old(t3-mobil
    --accent: var(--color-zinc-100);
    --accent-foreground: var(--color-zinc-900);
    --muted: var(--color-zinc-50);
@@ -4691,7 +6245,7 @@ index 4834433a..9f031f14 100644
 -  --sidebar-row-selected: var(--color-white);
    --sidebar-border: var(--color-zinc-200);
    --sidebar-stage-fade: var(--sidebar);
- 
+
    @variant dark {
 -    --background: #000;
 -    --foreground: #f1f3f7;
@@ -4746,8 +6300,8 @@ index 4834433a..9f031f14 100644
 +    forced-color-adjust: none;
    }
  }
- 
-@@ -1625,6 +1665,7 @@ html[data-theme-id] [data-app-sidebar] {
+
+@@ -1625,6 +1719,7 @@ html[data-theme-id] [data-app-sidebar] {
    --sidebar-foreground: var(--app-theme-sidebar-foreground);
    --sidebar-muted-foreground: var(--app-theme-sidebar-muted-foreground);
    --sidebar-control-surface: var(--app-theme-sidebar-control-surface);
@@ -4755,10 +6309,10 @@ index 4834433a..9f031f14 100644
    --sidebar-row-hover: var(--app-theme-sidebar-row-hover);
    --sidebar-row-active: var(--app-theme-sidebar-row-active);
    --sidebar-row-selected: var(--app-theme-sidebar-row-selected);
-@@ -1998,6 +2039,14 @@ code {
+@@ -1998,6 +2093,14 @@ code {
    font-size: 1.25rem;
  }
- 
+
 +.chat-markdown :is(h1, h2, h3) {
 +  letter-spacing: -0.02em;
 +}
@@ -4772,11 +6326,12 @@ index 4834433a..9f031f14 100644
  }
 diff --git a/apps/web/src/lib/stillPanel.ts b/apps/web/src/lib/stillPanel.ts
 new file mode 100644
-index 00000000..fd480250
+index 00000000..c98608bb
 --- /dev/null
 +++ b/apps/web/src/lib/stillPanel.ts
-@@ -0,0 +1,60 @@
+@@ -0,0 +1,91 @@
 +import { createHashHistory } from "@tanstack/react-router";
++import { openCommandPalette } from "../commandPaletteBus";
 +import type { AppRouter } from "../router";
 +import { resolveThreadRouteTarget } from "../threadRoutes";
 +
@@ -4804,7 +6359,28 @@ index 00000000..fd480250
 +}
 +
 +export function installStillPanelBindings(router: AppRouter) {
-+  const session = new URLSearchParams(location.search).get("session");
++  const params = new URLSearchParams(location.search);
++  const session = params.get("session");
++  const lighting = Number(params.get("lighting") ?? 78);
++  document.documentElement.dataset.stillPanel = "";
++  if (lighting >= 0 && lighting <= 100) {
++    document.documentElement.style.setProperty("--still-lighting", String(lighting / 100));
++  }
++  window.addEventListener("message", (event) => {
++    if (window.parent === window || event.source !== window.parent) return;
++    switch (event.data) {
++      case "still-host:settings":
++        void router.navigate({ to: "/settings" });
++        break;
++      case "still-host:commands":
++        openCommandPalette();
++        break;
++      case "still-host:new-thread":
++        if (startThread) startThread();
++        else openCommandPalette({ open: "new-thread-in" });
++        break;
++    }
++  });
 +  router.subscribe("onResolved", () => {
 +    const target = resolveThreadRouteTarget(router.state.matches.at(-1)?.params ?? {});
 +    if (target?.kind !== "server") return;
@@ -4836,6 +6412,15 @@ index 00000000..fd480250
 +    { capture: true },
 +  );
 +}
++
++let startThread: (() => void) | undefined;
++
++export function registerStillNewThread(handler: () => void) {
++  startThread = handler;
++  return () => {
++    if (startThread === handler) startThread = undefined;
++  };
++}
 diff --git a/apps/web/src/main.tsx b/apps/web/src/main.tsx
 index 2640ca1e..35bdb554 100644
 --- a/apps/web/src/main.tsx
@@ -4849,6 +6434,26 @@ index 2640ca1e..35bdb554 100644
    })
    .catch((error: unknown) => {
      if (chunkLoadState.reloadScheduled) return;
+diff --git a/apps/web/src/routes/__root.tsx b/apps/web/src/routes/__root.tsx
+index e82312bb..b6fa631c 100644
+--- a/apps/web/src/routes/__root.tsx
++++ b/apps/web/src/routes/__root.tsx
+@@ -16,6 +16,7 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
+
+ import { APP_DISPLAY_NAME, APP_VERSION } from "../branding";
+ import { AppSidebarLayout } from "../components/AppSidebarLayout";
++import { hasStillLocal, StillLocalResume } from "../components/StillLocal";
+ import { CommandPalette } from "../components/CommandPalette";
+ import { CustomSnoozeDialogHost } from "../components/CustomSnoozeDialog";
+ import { GuestShareDialogHost } from "../components/chat/GuestShareControls";
+@@ -201,6 +202,7 @@ function RootRouteBranch() {
+         </>
+       ) : null}
+       {isElectron ? <RunningThreadKeepAlive /> : null}
++      {hasStillLocal ? <StillLocalResume /> : null}
+       <RelayClientInstallDialog />
+       <ConnectOnboardingDialog />
+       <SshPasswordPromptDialog />
 diff --git a/apps/web/src/themeBoot.test.ts b/apps/web/src/themeBoot.test.ts
 index 6776abc1..beed9b80 100644
 --- a/apps/web/src/themeBoot.test.ts
@@ -4866,9 +6471,9 @@ index 6776abc1..beed9b80 100644
    toCanonicalThemeColor,
  } from "./themePalette";
 +import { readThemePreference } from "./hooks/useTheme";
- 
+
  const THEME_STORAGE_KEY = "t3code:theme";
- 
+
 @@ -107,8 +107,7 @@ function runtimeResolvedAppearance(
    });
    invalidateCustomThemes();
@@ -4906,7 +6511,7 @@ index 2485bec3..eac6f732 100644
    parseThemeFile,
 @@ -51,6 +52,22 @@ function contrastRatio(first: string, second: string): number {
  }
- 
+
  describe("theme files", () => {
 +  it.each(["dark", "light"] as const)(
 +    "keeps Still sidebar text readable on %s row states",
@@ -4983,14 +6588,14 @@ index e5b7e6ba..9b290efb 100644
 +    sidebarRowSelected: "#f4eded",
 +  }));
  }
- 
+
  // index.css paints the light bubble a step darker than the shared palette mobile uses.
  const STANDARD_WEB_PAINTED_COLORS: Record<ThemeAppearance, Partial<ThemeColors>> = {
    light: { messageSurface: "#ebebed" },
 -  dark: { canvas: "#000000", messageSurface: "#1e1e1e" },
 +  dark: {},
  };
- 
+
  /** The standard theme as index.css paints it, for solves that measure the page. */
 diff --git a/apps/web/vite.config.ts b/apps/web/vite.config.ts
 index 047f8f60..4fd76837 100644
@@ -5035,7 +6640,7 @@ index 1c25382a..31a8ba6a 100644
 +++ b/packages/client-runtime/src/threadRowLayout.ts
 @@ -74,9 +74,15 @@ type DefaultStoredLayout = Readonly<Record<SidebarRowLine, ReadonlyArray<string>
  };
- 
+
  // Stored as "id" or "id:form". Spacers may repeat; every other item appears once.
 -// The card as it looked before rows could be arranged, so nobody's sidebar changes until they edit
 -// it. Running subagents is new; it only shows while a thread runs some.
@@ -5073,7 +6678,7 @@ index ed91db38..efbce422 100644
  export type DesktopUpdateChannel = "latest" | "nightly";
 -export type DesktopAppStageLabel = "Alpha" | "Beta" | "Dev" | "Nightly";
 +export type DesktopAppStageLabel = "Alpha" | "Beta" | "Dev" | "Nightly" | "Preview";
- 
+
  export const DesktopUpdateStatusSchema = Schema.Literals([
    "disabled",
 @@ -106,7 +106,13 @@ export const DesktopUpdateStatusSchema = Schema.Literals([
@@ -5088,6 +6693,6 @@ index ed91db38..efbce422 100644
 +  "Nightly",
 +  "Preview",
 +]);
- 
+
  export interface DesktopAppBranding {
    baseName: string;

@@ -1,4 +1,4 @@
-// Package the real renderer, never Electron, a local T3 server, or a second terminal runtime.
+// Stage the renderer. Windows CI verifies and packages the local runtime separately.
 import { execFileSync } from 'node:child_process'
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
@@ -16,6 +16,8 @@ if (process.env.STILL_AGENTS_USE_PREBUILT !== '1') {
   rmSync(dest, { recursive: true, force: true })
   mkdirSync(dest, { recursive: true })
   cpSync(path.join(web, 'dist-still-panel'), dest, { recursive: true })
+  cpSync(path.join(root, 'public/workspace-silk.webp'), path.join(dest, 'still/workspace-silk.webp'))
+  cpSync(path.join(root, 'public/agents/particle-aurora.svg'), path.join(dest, 'still/particle-aurora.svg'))
   cpSync(path.join(t3, 'LICENSE'), path.join(dest, 'T3-Code-MIT-LICENSE.txt'))
   for (const page of ['index.html', 'epub-preview.html']) {
     const entry = path.join(dest, page)

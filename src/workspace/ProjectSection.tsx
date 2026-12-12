@@ -1,5 +1,6 @@
 import { Fragment } from "react"
 import SessionCard from "../components/SessionCard"
+import WorkspaceIcon from "./WorkspaceIcon"
 import Menu, { useMenuButton } from "../ui/Menu"
 import { connectionError, connectionState } from "../session/connections"
 import { resolveSessionAppearance } from "../terminal/useTerminalAppearance"
@@ -53,23 +54,23 @@ export default function ProjectSection({
     <section
       data-project={project.id}
       aria-labelledby={`project-${project.id}`}
-      className={`mt-7 rounded-[20px] p-2 transition-shadow ${
+      className={`mt-6 rounded-xl transition-shadow ${
         lit ? "shadow-[0_0_0_1px_rgba(255,255,255,0.3),0_0_40px_-12px_rgba(255,255,255,0.18)]" : "shadow-[0_0_0_1px_transparent]"
       }`}
     >
-      <header className="mb-3 flex items-baseline justify-between gap-3">
-        <div className="min-w-0">
-          <h2 id={`project-${project.id}`} className="truncate font-serif text-2xl text-fg">{project.name}</h2>
-          {project.note ? <p className="truncate font-mono text-xs text-faint">{project.note}</p> : null}
+      <header className="mb-3 flex items-center justify-between gap-3">
+        <div className="flex min-w-0 flex-col sm:flex-row sm:items-baseline sm:gap-3">
+          <h2 id={`project-${project.id}`} className="min-w-0 truncate text-[17px] font-medium tracking-[-0.025em] text-fg sm:max-w-2/3 sm:shrink-0">{project.name}</h2>
+          {project.note ? <p className="truncate text-[13px] text-dim">{project.note}</p> : null}
         </div>
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="flex shrink-0 items-center">
           <button
             type="button"
             aria-label={`New session in ${project.name}`}
             onClick={() => onNewSession(project.id)}
-            className="flex h-7 w-7 items-center justify-center rounded-full border border-white/10 font-mono text-[14px] text-dim transition hover:border-white/30 hover:text-fg"
+            className="flex size-8 items-center justify-center rounded-md text-dim transition-colors hover:bg-white/[0.07] hover:text-fg"
           >
-            +
+            <WorkspaceIcon name="plus" />
           </button>
           <span className="relative">
             <button
@@ -77,9 +78,9 @@ export default function ProjectSection({
               type="button"
               aria-label={`Actions for project ${project.name}`}
               {...menu.props}
-              className="rounded-md px-2 py-1 font-mono text-[13px] leading-none text-faint transition hover:bg-white/[0.07] hover:text-fg"
+              className="flex size-8 items-center justify-center rounded-md text-dim transition-colors hover:bg-white/[0.07] hover:text-fg"
             >
-              •••
+              <WorkspaceIcon name="more" />
             </button>
             {projectMenuOpen ? (
               <Menu
@@ -105,7 +106,7 @@ export default function ProjectSection({
           {filtering ? `No sessions match “${filtering}”.` : "Drag a card here, or press + to create one."}
         </p>
       ) : (
-        <div data-card-grid className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <div data-card-grid className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 min-[77.5rem]:grid-cols-4">
           {sessions.map((s, i) => {
             const conn = connectionState(s.id)
             return (
@@ -116,7 +117,6 @@ export default function ProjectSection({
                 <SessionCard
                   session={s}
                   conn={conn === "disconnected" && !s.lastOpenedAt ? "never" : conn}
-                  index={i}
                   appearance={resolveSessionAppearance(store, s.id, env)}
                   dragging={dragId === s.id}
                   dropHighlight={dropProject === project.id && dropBefore === s.id}

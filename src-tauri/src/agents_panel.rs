@@ -1,4 +1,4 @@
-//! Serve the bundled client at its own origin on demand. No localhost daemon or file proxy.
+//! Serve the bundled client at its own origin, separately from the optional local host.
 use std::{fs, path::PathBuf};
 use tauri::{
     Manager,
@@ -31,6 +31,7 @@ fn mime(path: &str) -> &'static str {
         Some("woff2") => "font/woff2",
         Some("ttf") => "font/ttf",
         Some("png") => "image/png",
+        Some("webp") => "image/webp",
         Some("ico") => "image/x-icon",
         Some("svg") => "image/svg+xml",
         Some("mp3") => "audio/mpeg",

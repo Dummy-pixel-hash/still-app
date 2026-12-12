@@ -121,6 +121,8 @@ export const tauriBridge: NativeBridge = {
     }
   },
 
+  localAgents: import.meta.env.MODE === "agents-preview" && /Windows/i.test(navigator.userAgent)
+    ? pair => invoke<string | null>("still_local_agents", { pair }) : undefined,
   localTerminal: typeof navigator !== "undefined" && /Windows/i.test(navigator.userAgent) ? {
     connect: (args) => invoke<ConnectResult>("still_connect_local", { args }),
     start: (sessionId) => invoke<void>("still_start_local", { args: { sessionId } }),

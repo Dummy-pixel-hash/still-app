@@ -38,7 +38,7 @@ test("every settings category", async ({ page }) => {
   await page.getByRole("button", { name: "Settings", exact: true }).click()
   const dialog = page.getByRole("dialog", { name: "Settings", exact: true })
   await expect(dialog).toBeVisible()
-  for (const name of ["General", "Terminal", "Themes", "Accessibility", "Keyboard shortcuts", "SSH keys", "Companion", "Updates"]) {
+  for (const name of ["General", "Terminal", "Themes", "Accessibility", "Keyboard shortcuts", "SSH keys", "Updates"]) {
     await dialog.getByRole("tab", { name }).click()
     await expect(dialog.getByRole("tab", { name })).toHaveAttribute("aria-selected", "true")
     await scan(page, `settings: ${name}`, '[role="dialog"]')

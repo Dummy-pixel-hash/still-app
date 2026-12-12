@@ -1,6 +1,5 @@
 import type { ReactNode } from "react"
-import OrbSettings from "../orb/OrbSettings"
-import type { OrbPublisherState } from "../orb/publisher"
+import { setWorkspaceLighting, useWorkspaceLighting } from "../workspace/lighting"
 import {
   CONTRAST_CHOICES,
   FONT_MAX,
@@ -22,21 +21,19 @@ import { Field, SettingBlock, Toggle, inputClass } from "./fields"
 import SshKeys from "./SshKeys"
 import ThemeEditor from "./ThemeEditor"
 
-export type CategoryId = "general" | "terminal" | "themes" | "accessibility" | "shortcuts" | "keys" | "companion" | "updates"
+export type CategoryId = "general" | "terminal" | "themes" | "accessibility" | "shortcuts" | "keys" | "updates"
 
 export const CATEGORIES: { id: CategoryId; label: string; blurb: string }[] = [
-  { id: "general", label: "General", blurb: "Session handling and image uploads." },
+  { id: "general", label: "General", blurb: "Workspace appearance, session handling and image uploads." },
   { id: "terminal", label: "Terminal", blurb: "Default theme, text and cursor. Each terminal can override theme and size." },
   { id: "themes", label: "Themes", blurb: "Built-in presets and your own colour themes. Themes colour terminal surfaces and card previews only." },
   { id: "accessibility", label: "Accessibility", blurb: "Screen readers, contrast and the terminal bell." },
   { id: "shortcuts", label: "Keyboard shortcuts", blurb: "Every shortcut the app owns." },
   { id: "keys", label: "SSH keys", blurb: "Private keys live in the OS keyring only." },
-  { id: "companion", label: "Companion", blurb: "The floating status orb." },
   { id: "updates", label: "Updates", blurb: "How Still updates itself." },
 ]
 
 export interface SettingsCtx {
-  orbRuntime: OrbPublisherState & { retry(): void }
   keyTextCache: Map<string, string>
   onKeyText: (keyId: string, text: string | null) => void
 }
@@ -304,9 +301,22 @@ function ShortcutList() {
   )
 }
 
-function OrbPanel({ runtime }: { runtime: SettingsCtx["orbRuntime"] }) {
-  const { settings } = useStore()
-  return <OrbSettings preferences={settings.orb} runtime={runtime} />
+function WorkspaceLighting() {
+  const value = useWorkspaceLighting()
+  return (
+    <SettingBlock id="lighting" title="Workspace lighting">
+      <div aria-hidden className="relative h-20 overflow-hidden rounded-lg bg-[#080709]">
+        <div className="workspace-silk" style={{ height: '100%', opacity: value / 100 }} />
+      </div>
+      <label className="mt-3 flex items-center gap-3 text-[13px]">
+        Brightness
+        <input className="min-w-0 flex-1 accent-[#ee8383]" type="range" min={0} max={100} value={value}
+          aria-label="Workspace lighting" aria-valuetext={`${value}%`}
+          onChange={event => setWorkspaceLighting(event.target.valueAsNumber)} />
+        <span className="w-10 text-right tabular-nums">{value}%</span>
+      </label>
+    </SettingBlock>
+  )
 }
 
 function UpdatesPanel() {
@@ -321,6 +331,7 @@ function UpdatesPanel() {
 }
 
 export const SETTINGS: SettingDef[] = [
+  { id: "lighting", category: "general", label: "Workspace lighting", keywords: ["background", "silk", "brightness", "aurora"], render: () => <WorkspaceLighting /> },
   { id: "confirm-remove", category: "general", label: "Confirm before removing a session", keywords: ["delete", "remove", "session", "confirmation", "dialog"], render: () => <ConfirmRemove /> },
   { id: "image-style", category: "general", label: "Insert uploaded image as", keywords: ["image", "paste", "upload", "path", "opencode", "claude", "agent"], render: () => <ImageStyle /> },
   { id: "default-theme", category: "terminal", label: "Default theme", keywords: ["colour", "color", "palette", "dark", "light", "theme"], render: () => <DefaultTheme /> },
@@ -334,7 +345,6 @@ export const SETTINGS: SettingDef[] = [
   { id: "os-prefs", category: "accessibility", label: "System preferences", keywords: ["reduced motion", "reduce motion", "more contrast", "operating system", "os", "animation"], render: () => <OsPreferences /> },
   { id: "shortcut-list", category: "shortcuts", label: "Keyboard shortcuts", keywords: ["keys", "keyboard", "hotkey", "ctrl", "palette", "find", "f6"], render: () => <ShortcutList /> },
   { id: "ssh-keys", category: "keys", label: "SSH keys", keywords: ["key", "private", "keyring", "identity", "ssh", "passphrase"], render: (ctx) => <SshKeys keyTextCache={ctx.keyTextCache} onKeyText={ctx.onKeyText} /> },
-  { id: "orb", category: "companion", label: "Orb companion", keywords: ["orb", "companion", "status", "float", "glass", "size", "speed", "motion"], render: (ctx) => <OrbPanel runtime={ctx.orbRuntime} /> },
   { id: "updates", category: "updates", label: "App updates", keywords: ["update", "version", "download", "install", "cellular"], render: () => <UpdatesPanel /> },
 ]
 

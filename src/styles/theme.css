@@ -3,6 +3,7 @@
 @import "./fonts.css";
 @import "tailwindcss";
 @import "./tokens.css";
+@import "./workspace.css";
 
 @theme {
   --font-sans: 'Geist', ui-sans-serif, system-ui, sans-serif;

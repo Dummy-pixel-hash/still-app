@@ -3,11 +3,13 @@ import {
   lazy,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
 } from "react"
-import WindowNav from "../components/WindowNav"
+import WorkspaceBar from "../workspace/WorkspaceBar"
+import { useWorkspaceLighting } from "../workspace/lighting"
 import { agentConnectionId } from "../agents/workspace"
 import { useAgentStorageError } from "../session/agentStorage"
 const RemoteAgentWorkspace = lazy(() => import.meta.env.MODE === "agents-preview"
@@ -16,11 +18,7 @@ const RemoteAgentWorkspace = lazy(() => import.meta.env.MODE === "agents-preview
 
 import TerminalOverlay, { MORPH_MS, type OpenState } from "../components/TerminalOverlay"
 import AuthDialog from "../components/AuthDialog"
-// Behind a click, and it pulls in the orb renderer + shader source: keep the
-// initial bundle to the workspace itself.
 const SettingsPage = lazy(() => import("../settings/SettingsPage"))
-import BrowserOrbPreview from "../orb/BrowserOrbPreview"
-import { useOrbPublisher } from "../orb/useOrbPublisher"
 import {
   createProject,
   createSession,
@@ -33,7 +31,6 @@ import {
 } from "../session/store"
 import {
   connectionError,
-  connectionState,
   releaseSession,
   useConnections,
 } from "../session/connections"
@@ -49,7 +46,7 @@ import TempDock from "../workspace/TempDock"
 import WorkspaceDialogs from "../workspace/WorkspaceDialogs"
 import WorkspaceHeader, { type Sort } from "../workspace/WorkspaceHeader"
 import type { CardHandlers } from "../workspace/cardHandlers"
-import { cardEl, cardOpenButton, tempPill } from "../workspace/focusTargets"
+import { cardEl, cardOpenButton } from "../workspace/focusTargets"
 import { prefersReducedMotion } from "../workspace/motion"
 import type { PaletteCommand } from "../workspace/paletteCommands"
 import { useCardDrag } from "../workspace/useCardDrag"
@@ -112,9 +109,18 @@ export default function Workspace() {
 
   useEffect(() => () => window.clearTimeout(closeTimer.current), [])
 
+  // The grid is inert until React commits the overlay removal.
+  useLayoutEffect(() => {
+    if (open || !returnTarget.current) return
+    const target = returnTarget.current
+    returnTarget.current = null
+    const el = target.isConnected ? target : searchRef.current
+    el?.focus({ preventScroll: true })
+  }, [open])
+
   const openSession = useCallback((s: Session, el: HTMLElement | null, autoConnect = true) => {
     // Focus returns to the card's Open button however the open was started
-    // (card click, menu Open, Agents, the orb). Geometry comes from the card.
+    // (card click, menu Open, Agents). Geometry comes from the card.
     returnTarget.current = cardOpenButton(s.id) ?? el ?? searchRef.current
     window.clearTimeout(closeTimer.current)
     touchSession(s.id)
@@ -148,12 +154,7 @@ export default function Workspace() {
       return { ...o, rect, phase: "exit" }
     })
     window.clearTimeout(closeTimer.current)
-    closeTimer.current = window.setTimeout(() => {
-      setOpen(null)
-      requestAnimationFrame(() =>
-        returnTarget.current?.focus({ preventScroll: true }),
-      )
-    }, prefersReducedMotion() ? 0 : MORPH_MS + 50)
+    closeTimer.current = window.setTimeout(() => setOpen(null), prefersReducedMotion() ? 0 : MORPH_MS + 50)
   }, [])
 
   // Global keys: Ctrl+. or Ctrl+` leaves the terminal.
@@ -254,7 +255,7 @@ export default function Workspace() {
         }
         if (needle)
           list = list.filter((s) =>
-            `${s.name} ${s.host} ${s.username}`.toLowerCase().includes(needle),
+            `${s.name} ${s.host} ${s.username} ${p.name} ${s.workingDirectory} ${s.tmuxSession}`.toLowerCase().includes(needle),
           )
         if (sort === "recent")
           list = [...list].sort(
@@ -373,41 +374,7 @@ export default function Workspace() {
     [handleCardOpen, handleStartAgentFromCard, handleEditCard, handleRemoveCard, drag.handleCardPointerDown, handleMove, handleMoveToProject, rover.setActiveId],
   )
 
-  // Stable identity: a spread here creates a new array every render and
-  // defeats the publisher's own change detection (and any memo downstream).
-  const orbSessions = useMemo(
-    () => [...store.sessions, ...dock.temps],
-    [store.sessions, dock.temps],
-  )
-
-  const orbRuntime = useOrbPublisher(
-    orbSessions,
-    authFor?.session.id ?? null,
-    store.settings.orb,
-    (sessionId) => {
-      // Bringing Still forward must never discard a draft or strand an auth promise.
-      if (authForRef.current || showSettings || helpOpen || paletteFor || showNew || showNewProject || editing || removing || removingProject) {
-        document.querySelector<HTMLElement>('[role="dialog"] input, [role="dialog"] button')?.focus()
-        return
-      }
-      if (!sessionId) return
-      const focusTerminal = () => document.getElementById(`still-term-${sessionId}`)?.querySelector<HTMLTextAreaElement>("textarea")?.focus()
-      const temp = dock.temps.find((t) => t.id === sessionId)
-      if (temp) {
-        if (!dock.openTemps[sessionId] || dock.openTemps[sessionId]?.phase === "exit") dock.morphTemp(temp, tempPill(), false)
-        else requestAnimationFrame(focusTerminal)
-        return
-      }
-      const session = store.sessions.find(s => s.id === sessionId)
-      if (!session) return
-      if (open?.session.id === sessionId && open.phase !== "exit") { requestAnimationFrame(focusTerminal); return }
-      setQ("")
-      const card = cardOpenButton(sessionId)
-      // No auto-connect here: even a disconnect racing the morph only opens the
-      // existing session view. It cannot create another SSH attempt from the orb.
-      openSession(session, card, false)
-    },
-  )
+  const lighting = useWorkspaceLighting()
 
   // --- command palette -----------------------------------------------------
   const openPalette = useCallback(
@@ -452,8 +419,8 @@ export default function Workspace() {
       id: `session-${s.id}`,
       group: "Sessions",
       label: s.name,
-      hint: s.host ? `${s.username}@${s.host}` : undefined,
-      keywords: `open jump ${s.username}`,
+      hint: s.transport === "local" ? "This PC" : s.host ? `${s.username}@${s.host}` : undefined,
+      keywords: `open jump ${s.username} ${s.workingDirectory} ${s.tmuxSession} ${store.projects.find(p => p.id === s.projectId)?.name ?? ""}`,
       run: () => {
         setQ("")
         openSession(s, cardOpenButton(s.id))
@@ -482,18 +449,15 @@ export default function Workspace() {
       )
     }
     return list
-  }, [store.sessions, store.settings.customThemes, paletteSession, openSession, newSessionInFirst, openAgents, dock.toggleTemp, sort])
+  }, [store.projects, store.sessions, store.settings.customThemes, paletteSession, openSession, newSessionInFirst, openAgents, dock.toggleTemp, sort])
 
   return (
-    <div className="grain relative flex h-full flex-col overflow-hidden rounded-lg bg-ink text-fg ring-1 ring-white/10">
-      <div
-        aria-hidden
-        className="pointer-events-none absolute -top-48 left-1/2 h-96 w-[46rem] -translate-x-1/2 rounded-full opacity-25 blur-3xl"
-        style={{
-          background: "radial-gradient(closest-side, #b3161c, transparent)",
-        }}
-      />
-      <WindowNav />
+    <div className="still-workspace relative flex h-full flex-col overflow-hidden rounded-lg text-fg ring-1 ring-white/10">
+      <div aria-hidden className="workspace-silk" style={{ opacity: lighting / 100 }} />
+      <div inert={Boolean(open)}>
+        <WorkspaceBar active="terminals" onSwitch={openAgents} onPalette={() => openPalette(null)}
+          onSettings={() => setShowSettings(true)} onNew={newSessionInFirst} />
+      </div>
 
       <div
         ref={scrollRef}
@@ -511,17 +475,13 @@ export default function Workspace() {
         // screen. pointerEvents:none alone still lets Tab reach the grid.
         inert={open ? true : undefined}
       >
-        <main className="mx-auto w-full max-w-6xl px-4 pb-24 pt-20 sm:px-6" onKeyDown={rover.onKeyDown}>
+        <main className="mx-auto w-full max-w-[1600px] px-4 pb-24 pt-4 sm:px-6 sm:pt-6 lg:px-8" onKeyDown={rover.onKeyDown}>
           <WorkspaceHeader
             q={q}
             setQ={setQ}
             sort={sort}
             setSort={setSort}
             searchRef={searchRef}
-            onPalette={() => openPalette(null)}
-            onAgents={openAgents}
-            onSettings={() => setShowSettings(true)}
-            onNewSession={newSessionInFirst}
           />
 
           {empty ? (
@@ -593,12 +553,9 @@ export default function Workspace() {
         onCreate={handleCreate}
       />
 
-      {nativeBridge.isDevelopmentAdapter ? <BrowserOrbPreview /> : null}
-
       {showSettings ? (
         <Suspense fallback={null}>
           <SettingsPage
-            orbRuntime={orbRuntime}
             onClose={() => setShowSettings(false)}
             keyTextCache={keyTextCache}
             onKeyText={(id, text) => {

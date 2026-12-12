@@ -44,7 +44,7 @@ ok("card grip has no role=separator", !card.includes('role="separator"'));
 const grip = card.split("data-drag-handle")[1]?.slice(0, 120) ?? "";
 ok("card grip is aria-hidden", grip.includes("aria-hidden"));
 ok("card menu is a sibling of the Open button, not nested in it",
-  /data-card-open[\s\S]*?rounded-\[20px\]"\s*\/>/.test(card) &&
+  /data-card-open(?:(?!<button|<\/button>)[\s\S])*?\/>/.test(card) &&
   card.lastIndexOf("data-menu-button") > card.indexOf("data-card-open"));
 
 // 4. aria-label must not sit on the same element as aria-labelledby.

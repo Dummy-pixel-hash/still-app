@@ -1,6 +1,6 @@
 ---
 name: Still
-description: Persistent remote terminals with an opt-in smoked-glass companion
+description: Persistent terminal sessions and coding agents in one workspace
 colors:
   ink: "#050505"
   foreground: "#e2dce5"
@@ -25,21 +25,21 @@ rounded:
 
 ## Overview
 
-Preserve the terminal workspace and its recognizable structure. The Agents surface keeps the accepted **Minimal index** layout: neutral black and text-led controls, with the user's clarified horizontal red particle aurora and genuinely frosted writing/history panes. This is scoped to Agents; it does not restyle the terminal workspace or orb.
+The integrated desktop preview follows `../still-mockup/unified.html`: a single Still wordmark, Terminals and Agents navigation, and workspace-specific commands, settings and creation actions. Terminal cards retain their live previews and origin transitions. T3 supplies the actual agent sidebar, conversation, composer, review tools and settings.
 
-The user selected **B · Smoked glass** from `../orb-mockups/`. That approved material is the visual authority for the orb: a near-black spherical shell, asymmetric silver rim, and a folded ribbon of blue, violet, and pearl light. Existing UI controls remain ordinary, legible controls rather than becoming glass objects.
+The workspaces share a static red silk and particle horizon. Emphasize it on the overview and new threads; soften it under conversation content. Workspace lighting is adjustable from General settings. The floating companion is retired.
 
 ## Colors
 
-The frontmatter records the existing tokens in `src/styles/tokens.css` and `theme.css`. Red is reserved for the brand (mark, ambient workspace glow, aurora), destructive actions and genuine failures. Ordinary interaction states are neutral: focus rings (`--ring`, `--ag-focus`), text selection, input focus borders, hover glows, drop indicators and selected options use off-white washes. Connected is calm green, working is blue, attention and uncertain states are amber. Orb light colours are state-specific and live in `src/orb/glassRenderer.ts`: cool blue/violet for observed output, amber for attention, red/pink for errors, and quiet neutral light for unknown/idle. The renderer also supports a green completion appearance, but a connection does not establish agent completion.
+Use red for the mark, active workspace underline, muted thread selection, atmospheric lighting, destructive actions and genuine failures. Focus rings (`--ring`, `--ag-focus`), input borders and hover states use off-white washes. Connected is calm green, working is blue, and attention and uncertain states are amber.
 
 ## Typography
 
-Keep the existing Geist/system UI stack for controls and explanatory text, the mono stack for terminal/code content, and Instrument Serif/Georgia for incumbent display headings. The orb has no typography painted into its canvas; status names belong in accessible labels and the session menu.
+Keep the existing Geist/system UI stack for controls and explanatory text, the mono stack for terminal/code content, and Instrument Serif/Georgia for the wordmark and display headings.
 
 ## Layout
 
-Preserve project/card organization and the card-origin terminal transition. Settings is a **full page**: a portalled, full-screen dialog with a header (title, search, Close), a vertical category tablist on the left (Up/Down/Home/End; a select below 640px) and the active category's panel on the right. Categories are General, Terminal, Themes, Accessibility, Keyboard shortcuts, SSH keys, Companion and Updates. Search lists every matching setting grouped by category with a count on each tab; Escape clears the search first, then closes and returns focus to the opener. Controls wrap rather than forcing horizontal scrolling, and no text on the page is smaller than 12px. The standalone native orb is a separate, compact webview, not a scaled-down workspace.
+Preserve project/card organization and the card-origin terminal transition. Terminal settings is a **full page**: a portalled, full-screen dialog with a header (title, search, Close), a vertical category tablist on the left (Up/Down/Home/End; a select below 640px) and the active category's panel on the right. Categories are General, Terminal, Themes, Accessibility, Keyboard shortcuts, SSH keys and Updates. Search lists every matching setting grouped by category with a count on each tab; Escape clears the search first, then closes and returns focus to the opener. Controls wrap rather than forcing horizontal scrolling, and no text on the page is smaller than 12px.
 
 ## Terminal themes
 
@@ -47,7 +47,7 @@ Every terminal draws from a **theme**: 21 colour slots (background, foreground, 
 
 The default theme, font size, cursor, blink, minimum contrast, screen-reader mode and visual bell live in Settings. A single terminal may override only **theme** and **font size**: zooming (Ctrl +, -, 0) and the command palette write to that session and never to the global default, and clearing an override falls back to the default. Resolution order is session override, then default, then the Still preset, so a deleted theme can never leave a terminal unthemed.
 
-Themes colour **terminal surfaces and card previews only** (the overlay background, xterm, the card's preview well and its fade) through `--term-bg`, `--term-fg`, `--term-preview-fg` and `--term-cursor`. They never recolour workspace chrome, the Agents surface or the orb, and the overlay's footers and controls pill stay dark on purpose. Themes are renderer-only data and never enter `ConnectRequest`. Minimum contrast defaults to "automatic": 1 (unchanged look) unless the OS asks for more contrast (4.5). Cursor blink "automatic" stops under reduced motion.
+Themes colour **terminal surfaces and card previews only** (the overlay background, xterm, the card's preview well and its fade) through `--term-bg`, `--term-fg`, `--term-preview-fg` and `--term-cursor`. They never recolour workspace chrome or the Agents surface, and the overlay's footers and controls pill stay dark on purpose. Themes are renderer-only data and never enter `ConnectRequest`. Minimum contrast defaults to "automatic": 1 (unchanged look) unless the OS asks for more contrast (4.5). Cursor blink "automatic" stops under reduced motion.
 
 Inside xterm, Ctrl+/ and Ctrl+K belong to the shell (undo, kill-line). App shortcuts that act inside a terminal use Ctrl+Shift+letter or F6 (find Ctrl+Shift+F, palette Ctrl+Shift+K, shortcut help Ctrl+Shift+/, controls pill F6). One registry, `src/ui/shortcuts.ts`, drives the overlay's capture gate, xterm's key backstop, the help dialog and the Settings list.
 
@@ -63,15 +63,15 @@ Pills and capsules never wrap: the terminal controls pill and composer controls 
 
 ## Elevation & Depth
 
-The sphere's depth comes from the original shader's lens, folded light, and reflections, not a large external glow or backdrop blur. Its surroundings are genuinely transparent. Native context menus follow the operating system; the browser-only preview uses a dark, elevated menu.
+Use warm graphite surfaces and fine borders above the silk. Keep the terminal screen opaque and the composer translucent where supported.
 
 ## Shapes
 
-Keep existing workspace/window and field radii. The orb silhouette stays circular across states. Its visible size is selectable at 48, 64, or 96 CSS pixels; extra canvas space is for anti-aliasing and focus, not a surrounding panel.
+Keep existing workspace/window and field radii. Session cards use 15px corners.
 
 ## Components
 
-### Agent workspace — T3-informed operating surface
+### Standalone Agent workspace — T3-informed operating surface
 
 The structural reference is **T3 Code's actual desktop workspace and OpenAI's Codex desktop app**. The latest direction keeps **Minimal index**, replacing the blue-black glass experiment: #050505 content, near-black navigation, neutral off-white type, and a horizontal red particle aurora. The user clarified that the particles should radiate outward from a gently undulating horizontal band, not scatter uniformly across the screen or form a connected stroked line. There is no blue foundation or outer window ornament. Glass is genuinely translucent: the writing surface samples the aurora through 28px backdrop blur, the compact recent-conversation pane through 22px blur, and the header through 20px blur. Semantic provider marks and real file additions/removals retain their colors.
 
@@ -97,16 +97,11 @@ Supported user messages have compact **Revert** and **Retry** text actions benea
 
 Home and a new conversation lead with a clear serif heading, the actual composer immediately below, and optional text prompt starters that only fill the draft. Recent local conversations sit alongside returning users' drafts and stack below at compact widths. No server/project is implicitly selected. The same composer docks below the transcript once a conversation exists, with a clear writing area, a recognizable provider, searchable model controls, and a circular neutral Send/Stop action. Command search is available beside Send and from Ctrl/Cmd+P or `/`; `/settings` opens secondary provider options. Execution context sits on a separate small line beneath. The body uses Geist at 15px; navigation uses 13px and contextual metadata 11–12px. Code uses Geist Mono and real syntax highlighting.
 
-The Changes screen is a **Still-native review workspace**, not a generic edge-to-edge editor or side drawer. Opening it temporarily replaces project navigation with changed-file navigation; returning restores the conversation, draft, scroll, and saved sidebar preference. One inset rounded smoked-glass shell contains the source switch, file navigator, and uninterrupted reading area. It inherits the composer's translucent near-black material, fine silver edge, Geist controls, and muted rose selection. The aurora remains visible behind the shell, not through individual code lines. Terminal, orb, and ordinary conversation styling are unchanged.
+The Changes screen is a **Still-native review workspace**, not a generic edge-to-edge editor or side drawer. Opening it temporarily replaces project navigation with changed-file navigation; returning restores the conversation, draft, scroll, and saved sidebar preference. One inset rounded smoked-glass shell contains the source switch, file navigator, and uninterrupted reading area. It inherits the composer's translucent near-black material, fine silver edge, Geist controls, and muted rose selection. The aurora remains visible behind the shell, not through individual code lines.
 
 Changes has one quiet shell header, a file rail on spacious desktop windows, and a selected-file heading above the diff. Narrow windows switch between file navigation and reading rather than adding another overlay. Controls use the same rounded, understated vocabulary as the composer. The review-specific diff renderer has aligned before/after gutters, legible mono text, restrained semantic green/rose changed lines, and softly separated hunks. No nested glass cards or repeated path toolbars. Repository details remain available on demand. Repository and Conversation never share data semantics: Repository is the current read-only Git snapshot; Conversation is the history of supplied edits. Failed, pending, and unconfirmed edits remain explicit and excluded from completed totals. Raw, snippet, write-only, binary, offline, and error states remain honest; no original file, line count, or repository state is invented. Source-tab arrow keys stay independent of comparison controls.
 
 Native persistence owns metadata and drafts independently of provider executions. Long histories open a recent page with explicit earlier-activity loading and full-conversation message search. Scrolling follows the end only when appropriate, anchors a newly submitted turn, and preserves the reader's item/offset during streaming, disclosure, resize, and conversation switches. Copy and external-link actions keep the native OS bridge. Menu entrance is 150–180ms; disclosure uses a measured 170ms transition; deliberate list reordering uses 150ms positional feedback. Reduced motion removes travelling and size transitions. Streamed tokens have no entrance animation.
-
-- **SmokedGlassOrb:** reusable, status-driven rendering; bounded resolution and frame rate; pause plus a Slow/Normal/Fast speed preference; static visible frames when paused or reduced motion is requested. Canvas2D is the graceful fallback, not the default design.
-- **Orb companion controls:** opt-in enable, size, motion, and reset; actual pending/error feedback. The small settings material preview is explicitly not live status.
-- **Orb action:** click/Enter/Space returns to Still; dragging must not trigger activation. A small status symbol supplements colour, and the menu exposes readable status labels.
-- **Session menu:** metadata only, with session activation, motion, reset, and hide. No synthetic session data in the live interface.
 
 ## Android phone library
 
@@ -133,8 +128,7 @@ view changes.
 
 ## Do's and Don'ts
 
-- Do match the selected glass study at actual desktop size over both dark and light backgrounds.
+- Do check both workspaces with the lighting on and off.
 - Do preserve the main window's opacity and existing terminal appearance.
 - Do keep material animation independent of status observation and IPC.
-- Don't add eyes, a segmented neon ring, a full-rainbow voice visualization, or microphone behavior.
 - Don't label connection activity as a confirmed agent verdict, or silence/disconnection as completion.

@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react"
 import { createPortal } from "react-dom"
 import { trapTab } from "../ui/focusTrap"
+import WorkspaceIcon from "./WorkspaceIcon"
 import { filterCommands, type PaletteCommand, type PaletteGroup } from "./paletteCommands"
 
 /**
@@ -53,19 +54,18 @@ export default function CommandPalette({
   })
 
   const glyph = (c: PaletteCommand) => {
-    if (c.group === "Sessions") return "•"
-    if (c.group === "Appearance") return "◐"
-    if (c.group === "View") return c.id.includes("filter") ? "⌕" : "☰"
-    if (c.id.includes("new") || c.id === "temp") return "+"
-    if (c.id === "settings") return "⚙"
-    if (c.id === "shortcuts") return "⌨"
-    if (c.id === "agents") return "◇"
-    return "›"
+    if (c.group === "Sessions" || c.id === "temp") return <WorkspaceIcon name="terminal" />
+    if (c.group === "Appearance") return <WorkspaceIcon name="appearance" />
+    if (c.group === "View") return <WorkspaceIcon name={c.id === "filter" ? "search" : "sort"} />
+    if (c.id === "settings" || c.id === "agents") return <WorkspaceIcon name={c.id} />
+    if (c.id === "shortcuts") return <WorkspaceIcon name="keyboard" />
+    return <WorkspaceIcon name="plus" />
   }
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[70] flex items-start justify-center bg-black/60 p-4 pt-[12vh] backdrop-blur-sm"
+      className="fixed inset-0 z-[70] flex items-start justify-center bg-[#060507]/90 p-4 pt-[12vh]"
+      style={{ backgroundImage: "url(/workspace-silk.webp)", backgroundSize: "100% auto", backgroundRepeat: "no-repeat", backgroundPosition: "center 27%" }}
       data-key-scope="modal"
       onClick={close}
     >
@@ -74,7 +74,7 @@ export default function CommandPalette({
         role="dialog"
         aria-modal="true"
         aria-labelledby={`${uid}-title`}
-        className="w-full max-w-xl overflow-hidden rounded-[20px] border border-white/10 bg-gradient-to-b from-[#141416] to-[#0b0b0c] shadow-[0_24px_60px_rgba(0,0,0,0.8)] motion-safe:animate-[palette-in_160ms_cubic-bezier(0.22,1,0.36,1)] motion-reduce:animate-none"
+        className="flex max-h-[82vh] w-full max-w-xl flex-col overflow-hidden rounded-[18px] border border-white/15 bg-[#151517] shadow-[0_24px_60px_rgba(0,0,0,0.72)] motion-safe:animate-[palette-in_160ms_cubic-bezier(0.22,1,0.36,1)]"
         onClick={(e) => e.stopPropagation()}
         onKeyDown={(e) => {
           if (trapTab(e, dialogRef.current)) return
@@ -102,8 +102,8 @@ export default function CommandPalette({
       >
         <h2 id={`${uid}-title`} className="sr-only">Command palette</h2>
         <label htmlFor={`${uid}-input`} className="sr-only">Type a command or session name</label>
-        <div className="flex items-center gap-3 border-b border-white/[0.08] px-4 focus-within:border-white/40">
-          <span aria-hidden="true" className="text-xl leading-none text-dim">⌕</span>
+        <div className="flex items-center gap-3 border-b border-white/10 bg-[radial-gradient(ellipse_at_top_left,#452425,transparent_72%)] px-5 focus-within:border-white/25">
+          <WorkspaceIcon name="search" />
           <input
             id={`${uid}-input`}
             autoFocus
@@ -117,15 +117,15 @@ export default function CommandPalette({
             placeholder="Type a command or session name…"
             autoComplete="off"
             spellCheck={false}
-            className="min-w-0 flex-1 bg-transparent py-4 text-[14px] text-fg !outline-none placeholder:text-faint"
+            className="min-w-0 flex-1 bg-transparent py-4 text-[16px] text-fg !outline-none placeholder:text-dim"
           />
           <kbd className="rounded border border-white/10 px-1.5 py-0.5 font-mono text-xs text-dim">Esc</kbd>
         </div>
         {contextLabel ? <p className="px-4 pt-2 text-xs text-faint">Appearance applies to {contextLabel}</p> : null}
-        <div ref={listRef} id={`${uid}-list`} role="listbox" aria-label="Commands" className="scroll-quiet max-h-[50vh] overflow-y-auto py-2">
+        <div ref={listRef} id={`${uid}-list`} role="listbox" aria-label="Commands" className="scroll-quiet max-h-[55vh] scroll-pt-9 overflow-y-auto px-2 pb-2">
           {groups.map((g) => (
             <div key={g.group} role="group" aria-labelledby={`${uid}-g-${g.group}`}>
-              <p id={`${uid}-g-${g.group}`} className="sticky top-0 z-10 bg-[#111113] px-4 pb-1 pt-2 font-mono text-xs font-medium uppercase tracking-[0.14em] text-dim">{g.group}</p>
+              <p id={`${uid}-g-${g.group}`} className="sticky top-0 z-10 bg-[#151517] px-3 pb-1.5 pt-3 text-xs font-medium text-dim">{g.group}</p>
               {g.items.map(({ c, i }) => (
                 <div
                   key={c.id}
@@ -134,11 +134,12 @@ export default function CommandPalette({
                   aria-selected={i === index}
                   onMouseMove={() => setActive(i)}
                   onClick={() => run(c)}
-                  className={`flex cursor-pointer items-center gap-3 border-l-2 py-2 pl-3.5 pr-4 text-[13px] ${i === index ? "border-white/70 bg-white/[0.07] text-fg" : "border-transparent text-dim"}`}
+                  className={`flex cursor-pointer items-center gap-3 rounded-lg px-3 py-2.5 text-[14px] ${i === index ? "bg-white/[0.1] text-white" : "text-fg"}`}
                 >
                   <span className="min-w-0 flex-1 truncate">{c.label}</span>
-                  <span aria-hidden="true" className="order-first w-4 shrink-0 text-center text-sm text-dim">{glyph(c)}</span>
-                  {c.hint ? <kbd className="max-w-[45%] shrink-0 truncate rounded border border-white/10 px-1.5 py-0.5 font-mono text-xs text-dim">{c.hint}</kbd> : null}
+                  <span aria-hidden="true" className="order-first text-dim">{glyph(c)}</span>
+                  {c.group === "Sessions" ? <span className="max-w-[48%] truncate font-mono text-xs text-dim">{c.hint}</span> :
+                    c.hint ? <kbd className="max-w-[45%] shrink-0 truncate rounded border border-white/10 px-1.5 py-0.5 text-xs text-dim">{c.hint}</kbd> : null}
                 </div>
               ))}
             </div>

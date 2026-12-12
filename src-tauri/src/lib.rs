@@ -5,6 +5,8 @@
 mod agent;
 #[cfg(desktop)]
 mod agents_panel;
+#[cfg(desktop)]
+mod local_agents;
 mod agent_history;
 mod agent_git;
 mod agent_store;
@@ -12,7 +14,6 @@ mod commands;
 mod updates;
 mod credential_store;
 pub mod local_pty;
-mod orb;
 pub mod core;
 pub mod diag;
 pub mod hostkeys;
@@ -50,8 +51,7 @@ fn still_ping(state: tauri::State<'_, AppState>) -> PingResponse {
 /// shadow. DWM clips the opaque main window to its rounded shape; the
 /// Workspace and terminal overlay keep the matching 8px CSS radius.
 /// The main WebView must have an opaque native background for WebView2 to
-/// composite CSS backdrop blur correctly. The separately built orb window
-/// stays transparent.
+/// composite CSS backdrop blur correctly.
 /// See https://github.com/MicrosoftEdge/WebView2Feedback/issues/4945.
 ///
 /// The second call kills the persistent 1px native frame: frameless
@@ -96,8 +96,6 @@ pub fn run() {
     let builder = tauri::Builder::default()
         .plugin(tauri_plugin_clipboard_manager::init())
         .manage(AppState::new())
-        .manage(orb::OrbState::default())
-        .on_window_event(orb::on_window_event)
         .setup(|_app| {
             #[cfg(target_os = "android")]
             {
@@ -121,10 +119,12 @@ pub fn run() {
     #[cfg(target_os = "android")]
     let builder = builder.plugin(updates::init());
     #[cfg(desktop)]
-    let builder = agents_panel::register(builder).on_menu_event(orb::on_menu_event);
+    let builder = agents_panel::register(builder).manage(local_agents::LocalAgents::default());
     builder
         .invoke_handler(tauri::generate_handler![
             still_ping,
+            #[cfg(desktop)]
+            local_agents::still_local_agents,
             updates::still_android_update,
             agent::still_agent_start,
             agent::still_agent_attach,
@@ -155,10 +155,6 @@ pub fn run() {
             agent_store::still_agent_save_workspace,
             agent_store::still_agent_delete_saved,
             agent_store::still_agent_migrate,
-            orb::still_orb_configure,
-            orb::still_orb_publish,
-            orb::still_orb_snapshot,
-            orb::still_orb_command,
             commands::still_connect,
             commands::still_connect_local,
             commands::still_start_local,

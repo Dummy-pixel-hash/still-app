@@ -240,9 +240,10 @@ Click an image to inspect it at full size.*
 - Use `Ctrl+Shift+C` / `Ctrl+Shift+V` for terminal copy and paste.
 - Paste an image to upload it to `~/still-uploads`, then use **Insert into agent**
   to insert its path into a supported terminal agent.
-- Enable the optional floating orb in **Settings → Orb companion** for connection
-  activity and attention signals. It doesn't yet detect agent approvals or completion;
-  a quiet orb does **not** mean “done.” See [orb behavior](ORB.md).
+- Adjust the red background in **Settings → General → Workspace lighting**.
+  The [integrated desktop preview](docs/todo/integrated-agents-preview.md) uses
+  the same lighting for its embedded T3 Code client. In the ARM64 preview, choose
+  **Agents → This machine** for the bundled local host or **Remote link** to pair another computer.
 
 ## What keeps running—and what doesn't
 

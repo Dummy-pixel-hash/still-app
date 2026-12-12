@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react"
 import { createPortal } from "react-dom"
-import type { OrbPublisherState } from "../orb/publisher"
 import { trapTab } from "../ui/focusTrap"
 import { CATEGORIES, SETTINGS, settingMatches, type CategoryId, type SettingsCtx } from "./registry"
 
@@ -13,9 +12,7 @@ export default function SettingsPage({
   onClose,
   keyTextCache,
   onKeyText,
-  orbRuntime,
 }: {
-  orbRuntime: OrbPublisherState & { retry(): void }
   onClose: () => void
   keyTextCache: Map<string, string>
   onKeyText: (keyId: string, text: string | null) => void
@@ -29,7 +26,7 @@ export default function SettingsPage({
   const [category, setCategory] = useState<CategoryId>("general")
   const [query, setQuery] = useState("")
   const searching = query.trim().length > 0
-  const ctx: SettingsCtx = { orbRuntime, keyTextCache, onKeyText }
+  const ctx: SettingsCtx = { keyTextCache, onKeyText }
 
   // Focus moves into the page on open and returns to the opener on close.
   // StrictMode runs this effect twice: only the first run sees the opener.

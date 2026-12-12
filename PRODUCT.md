@@ -16,7 +16,7 @@ Still is a persistent remote terminal: SSH into a server, work in a per-card tmu
 
 The workspace groups session cards into projects. Opening a card opens the terminal; leaving the terminal view does not disconnect its worker. Credentials are requested at connection time and optionally retained in the OS keyring. Host-key trust requires an explicit decision.
 
-The opt-in floating orb is the status companion for the Agents workspace. The approved next milestone (2026-10-30) moves its signal source from terminal connections to structured agent-conversation state: working, requests needing attention, confirmed turn outcomes, and unknown/recovery states. It covers background conversations and opens the relevant conversation in Agents when clicked. This migration is planned in [the Agents tracker](docs/todo/README.md) and [agent-driven orb specification](docs/todo/agent-orb.md); the current implementation still uses connection activity until AG-01 is delivered.
+The integrated desktop preview uses a shared Terminals / Agents bar. Agents embeds the branded T3 web client. Windows ARM64 users can start the bundled loopback-only host with **This machine** or pair an existing host with **Remote link**. Status belongs in the workspace; the floating orb is retired. See [integrated desktop preview](docs/todo/integrated-agents-preview.md) for the differences from the standalone builds described below.
 
 The agent workspace is a project-and-conversation surface for existing coding agents on remote servers. The user explicitly selected `pingdotgg/t3code` as the reference for organisation, visual hierarchy, and interaction. Opening Agents must open that surface directly; it must not create or navigate into a terminal as a connection prerequisite. Terminal folders and agent project folders have independent ownership.
 
@@ -37,10 +37,10 @@ Supported providers expose message-level Revert and Retry after a real provider 
 
 ## Brand Commitments
 
-The name is Still. The existing workspace identity is retained. The user selected **B · Smoked glass** from the standalone orb studies: a dark shell with a restrained folded ribbon of light, not a full-rainbow voice visualizer.
+The name is Still. Preserve the serif wordmark, red square, silk and horizontal particle light, the session cards and their opening transition, and T3's information density.
 
 For Agents, the user explicitly wants the craft and interaction of **T3 Code or Codex**. Their actual desktop interfaces are the visual authority: project/conversation navigation, a focused start screen, an integrated coding conversation, and inspectable file changes. The October 28 request supersedes the muted sage visual treatment, while local history, deliberate project selection, and collapsible navigation remain product requirements.
 
 ## Evidence on Hand
 
-`README.md`, `src/styles/`, and existing components establish current product behavior and identity. The approved orb reference is `../orb-mockups/smoked-glass.html`, with original rendering code in `../orb-mockups/orbs.js` and browser captures in `../orb-mockups/screenshots/`.
+`README.md`, `src/styles/`, and existing components establish current product behavior and identity. The approved desktop mockup is `../still-mockup/unified.html`.

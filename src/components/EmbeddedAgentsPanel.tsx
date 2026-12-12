@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type ComponentProps } from 'react'
 import type RemoteAgentWorkspace from './RemoteAgentWorkspace'
+import WorkspaceBar from '../workspace/WorkspaceBar'
 import { nativeBridge } from '../bridge/nativeBridge'
+import { useWorkspaceLighting } from '../workspace/lighting'
 
 type Props = ComponentProps<typeof RemoteAgentWorkspace>
 
@@ -19,6 +21,15 @@ export default function EmbeddedAgentsPanel({ session, onClose, onOpenTerminal }
   const [phase, setPhase] = useState<'opening' | 'ready' | 'failed'>('opening')
   const [showFrame, setShowFrame] = useState(false)
   const url = panelUrl()
+  const lighting = useWorkspaceLighting()
+  const send = (action: 'commands' | 'settings' | 'new-thread') => {
+    frame.current?.focus()
+    // WebKit's custom scheme can have an opaque origin. Only send fixed UI intents.
+    frame.current?.contentWindow?.postMessage(`still-host:${action}`, url.startsWith('http:') ? url.slice(0, -1) : '*')
+  }
+  const params = new URLSearchParams({ lighting: String(lighting) })
+  if (nativeBridge.localAgents) params.set('local', '1')
+  if (session) params.set('session', session.id)
   const closeRef = useRef(onClose)
   closeRef.current = onClose
 
@@ -44,6 +55,17 @@ export default function EmbeddedAgentsPanel({ session, onClose, onOpenTerminal }
         setPhase('ready')
         frame.current.focus()
       } else if (event.data === 'still-agents:return') closeRef.current()
+      else if (event.origin === 'http://still-agents.localhost' && nativeBridge.localAgents &&
+        (event.data === 'still-agents:pair-local' || event.data === 'still-agents:resume-local')) {
+        // Reply only over the requesting document's private channel. Never put
+        // pairing credentials into frame URLs, window broadcasts or logs.
+        const port = event.ports[0]
+        if (!port) return
+        void nativeBridge.localAgents(event.data === 'still-agents:pair-local').then(
+          link => port.postMessage({ ok: true, link }),
+          () => port.postMessage({ ok: false }),
+        ).finally(() => port.close())
+      }
     }
     window.addEventListener('message', receive)
     setPhase('opening')
@@ -52,15 +74,11 @@ export default function EmbeddedAgentsPanel({ session, onClose, onOpenTerminal }
   }, [url, attempt])
 
   return <dialog ref={dialog} aria-label="Agents workspace" className="fixed inset-0 m-0 h-full max-h-none w-full max-w-none border-0 bg-ink p-0 text-fg open:flex open:flex-col" onCancel={event => { event.preventDefault(); onClose() }}>
-    <header data-tauri-drag-region className="flex min-h-11 shrink-0 items-center gap-3 px-3 text-sm">
-      <button autoFocus type="button" className="rounded-lg px-2 py-1.5 hover:bg-white/10" onClick={session ? () => onOpenTerminal(session) : onClose}>← {session ? session.name : 'Terminals'}</button>
-      <span data-tauri-drag-region className="min-w-0 flex-1 truncate text-dim">Agents</span>
-      <button type="button" aria-label="Minimize" className="px-2 py-1" onClick={() => void nativeBridge.windowMinimize()}>−</button>
-      <button type="button" aria-label="Maximize or restore" className="px-2 py-1" onClick={() => void nativeBridge.windowToggleMaximize()}>□</button>
-      <button type="button" aria-label="Close window" className="px-2 py-1" onClick={() => void nativeBridge.windowClose()}>×</button>
-    </header>
+    <WorkspaceBar active="agents" onSwitch={onClose} disabled={phase !== 'ready'}
+      returnSession={session ? { name: session.name, open: () => onOpenTerminal(session) } : undefined}
+      onPalette={() => send('commands')} onSettings={() => send('settings')} onNew={() => send('new-thread')} />
     {phase === 'opening' && <p role="status" className="px-5 text-sm text-dim">Opening Agents…</p>}
     {phase === 'failed' && <div role="alert" className="m-auto px-5 text-sm">The bundled Agents workspace could not open. <button className="underline" onClick={() => setAttempt(n => n + 1)}>Retry</button></div>}
-    {showFrame && <iframe key={attempt} ref={frame} src={session ? `${url}?session=${encodeURIComponent(session.id)}` : url} title="Still Agents" sandbox="allow-scripts allow-same-origin allow-forms allow-downloads" allow="local-network-access 'src'; local-network 'src'; loopback-network 'src'" referrerPolicy="no-referrer" className="block min-h-0 w-full flex-1 border-0" />}
+    {showFrame && <iframe key={attempt} ref={frame} src={`${url}?${params}`} title="Still Agents" sandbox="allow-scripts allow-same-origin allow-forms allow-downloads" allow="local-network-access 'src'; local-network 'src'; loopback-network 'src'" referrerPolicy="no-referrer" className="block min-h-0 w-full flex-1 border-0" />}
   </dialog>
 }

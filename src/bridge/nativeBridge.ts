@@ -163,6 +163,7 @@ export interface StatusResult {
 export interface NativeBridge extends OrbBridge {
   readonly adapterName: string
   readonly isDevelopmentAdapter: boolean
+  localAgents?: (pair: boolean) => Promise<string | null>
   localTerminal?: {
     connect(args: LocalConnectArgs): Promise<ConnectResult>
     start(sessionId: string): Promise<void>

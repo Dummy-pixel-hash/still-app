@@ -178,7 +178,6 @@ function Fixture() {
           <SessionCard
             session={session}
             conn={connectionState(session.id)}
-            index={0}
             appearance={appearanceFor(fontSize, themeId)}
             dragging={false}
             dropHighlight={false}
@@ -195,7 +194,6 @@ function Fixture() {
             key={i}
             session={{ ...session, id: `idle-${i}`, name: `Idle ${i}` }}
             conn="never"
-            index={0}
             appearance={appearanceFor(fontSize, themeId)}
             dragging={false}
             dropHighlight={false}

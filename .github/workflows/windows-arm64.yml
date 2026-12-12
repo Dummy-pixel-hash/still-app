@@ -30,7 +30,7 @@ concurrency:
 jobs:
   agents-renderer:
     name: Build the pinned Still Agents renderer
-    if: github.ref_name == 'preview/integrated-agents-arm64'
+    if: github.ref_name == 'preview/integrated-agents-arm64' || github.ref_name == 'preview/unified-local-arm64'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -42,7 +42,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '26.13.1'
-      - name: Apply Still renderer changes (aaa1af7c)
+      - name: Apply Still workspace renderer changes
         run: git -C t3-source apply --binary "$GITHUB_WORKSPACE/ci/still-t3-renderer.patch"
       - name: Install renderer dependencies
         working-directory: t3-source
@@ -66,6 +66,10 @@ jobs:
     if: ${{ !cancelled() && (needs.agents-renderer.result == 'skipped' || needs.agents-renderer.result == 'success') }}
     # REAL hosted Windows ARM64 runner. See header comment.
     runs-on: windows-11-arm
+    outputs:
+      integrated: ${{ needs.agents-renderer.result == 'success' }}
+    env:
+      INTEGRATED: ${{ needs.agents-renderer.result == 'success' }}
 
     defaults:
       run:
@@ -121,6 +125,23 @@ jobs:
       - name: Rust check (locked)
         run: cargo check --locked --manifest-path src-tauri/Cargo.toml
 
+      - name: Verify and stage local ARM64 agent host
+        if: env.INTEGRATED == 'true'
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $zip = Join-Path $env:RUNNER_TEMP 't3-0.1.14-win32-arm64.zip'
+          curl.exe --fail --location --retry 3 --output $zip 'https://github.com/pingdotgg/t3code/releases/download/v0.1.14/t3-0.1.14-win32-arm64.zip'
+          if ($LASTEXITCODE -ne 0) { throw 'Host download failed' }
+          if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne 'e2fe866a98ed8bf2465978ab0cc0f59b8c8d384cda3641faf8db3deeea735380') {
+            throw 'Unexpected host archive digest'
+          }
+          tar.exe -xf $zip -C $env:RUNNER_TEMP
+          if ($LASTEXITCODE -ne 0) { throw 'Host extraction failed' }
+          $runtime = Join-Path $env:RUNNER_TEMP 't3-0.1.14-win32-arm64'
+          $hostExe = Join-Path $runtime 't3.exe'
+          if (!(Test-Path $hostExe)) { throw 'Local host executable missing' }
+          "STILL_TEST_T3_EXE=$hostExe" >> $env:GITHUB_ENV
+
       # Unit tests = full gate (fail the workflow on failure).
       # Live integration suites (headless_ssh, headless_ssh_hostkey,
       # hostkey_m5) require a provisioned localhost sshd + tmux + test key
@@ -139,17 +160,17 @@ jobs:
           }
 
       - name: Build Tauri app (Windows ARM64)
-        if: github.ref_name != 'preview/integrated-agents-arm64'
+        if: env.INTEGRATED != 'true'
         run: npx tauri build --target aarch64-pc-windows-msvc
 
       - uses: actions/download-artifact@v4
-        if: github.ref_name == 'preview/integrated-agents-arm64'
+        if: env.INTEGRATED == 'true'
         with:
           name: still-agents-renderer
           path: src-tauri/.agents-ui
 
       - name: Build integrated Still preview (Windows ARM64)
-        if: github.ref_name == 'preview/integrated-agents-arm64'
+        if: env.INTEGRATED == 'true'
         env:
           STILL_AGENTS_USE_PREBUILT: '1'
         run: npm run desktop:agents -- --target aarch64-pc-windows-msvc --no-bundle
@@ -179,7 +200,11 @@ jobs:
             }
           }
 
-          $exeName = if ($env:GITHUB_REF_NAME -eq 'preview/integrated-agents-arm64') { 'still-workspace-preview.exe' } else { 'still-app.exe' }
+          $exeName = if ($env:INTEGRATED -eq 'true') { 'still-workspace-preview.exe' } else { 'still-app.exe' }
+          if ($env:INTEGRATED -eq 'true') {
+            $hostInfo = Get-PeInfo $env:STILL_TEST_T3_EXE
+            if ($hostInfo.Machine -ne 0xAA64 -or $hostInfo.Magic -ne 0x020B) { throw 'Local host is not PE32+ ARM64' }
+          }
           $exe = Get-ChildItem -Path "src-tauri\target\aarch64-pc-windows-msvc\release\$exeName" -ErrorAction SilentlyContinue |
                  Where-Object { $_.Name -notmatch '\.(pdb|lib)$' } |
                  Select-Object -First 1
@@ -228,7 +253,7 @@ jobs:
           Get-Content 'still-windows-arm64-manifest.txt'
 
       - name: Upload Windows ARM64 artifact
-        if: github.ref_name != 'preview/integrated-agents-arm64'
+        if: env.INTEGRATED != 'true'
         uses: actions/upload-artifact@v4
         with:
           name: still-windows-arm64
@@ -241,7 +266,7 @@ jobs:
             still-windows-arm64-manifest.txt
 
       - name: Collect the portable workspace
-        if: github.ref_name == 'preview/integrated-agents-arm64'
+        if: env.INTEGRATED == 'true'
         run: |
           $ErrorActionPreference = 'Stop'
           $release = 'src-tauri/target/aarch64-pc-windows-msvc/release'
@@ -249,19 +274,22 @@ jobs:
           Copy-Item "$release/still-workspace-preview.exe", 'still-windows-arm64-manifest.txt', 'LICENSE' 'still-workspace-arm64/'
           Copy-Item docs/todo/integrated-agents-preview.md 'still-workspace-arm64/README.md'
           Copy-Item 'src-tauri/.agents-ui' 'still-workspace-arm64/still-agents' -Recurse
+          Copy-Item (Split-Path -Parent $env:STILL_TEST_T3_EXE) 'still-workspace-arm64/still-local' -Recurse -Force
+          if (!(Test-Path 'still-workspace-arm64/still-local/t3.exe')) { throw 'Missing bundled local server' }
           if (Test-Path "$release/WebView2Loader.dll") { Copy-Item "$release/WebView2Loader.dll" 'still-workspace-arm64/' }
 
       - name: Upload integrated Windows ARM64 artifact
-        if: github.ref_name == 'preview/integrated-agents-arm64'
+        if: env.INTEGRATED == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: still-workspace-preview-windows-arm64
+          include-hidden-files: true
           if-no-files-found: error
           path: still-workspace-arm64/
 
   verify-native-glass:
     name: Verify the packaged app's rendered glass
-    if: github.ref_name != 'preview/integrated-agents-arm64'
+    if: needs.build-windows-arm64.outputs.integrated != 'true'
     needs: build-windows-arm64
     uses: ./.github/workflows/windows-glass.yml
     with:

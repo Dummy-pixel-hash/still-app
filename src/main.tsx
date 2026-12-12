@@ -36,12 +36,7 @@ if (isTauriRuntime()) {
 }
 
 function renderApp() {
-  // The companion gets its own root: it never mounts a workspace/session owner.
-  const orbEntry = new URLSearchParams(window.location.search).get("orb") === "1"
-  document.documentElement.classList.toggle("still-orb-window", orbEntry)
-  const Root = orbEntry
-    ? lazy(() => import("./screens/OrbScreen"))
-    : lazy(() => import("./App"))
+  const Root = lazy(() => import("./App"))
 
   ReactDOM.createRoot(document.getElementById("root")!).render(
     <React.StrictMode>
@@ -52,7 +47,7 @@ function renderApp() {
 
 // Seed only the opt-in browser demo, before Workspace first reads its store.
 // The dynamic import is removed entirely from packaged production builds.
-if (import.meta.env.DEV && isTerminalPreview() && new URLSearchParams(window.location.search).get("orb") !== "1") {
+if (import.meta.env.DEV && isTerminalPreview()) {
   void import("./preview/terminals")
     .then(module => module.startTerminalPreview())
     .catch(error => console.error("[still] Terminal preview could not be initialized:", error))
